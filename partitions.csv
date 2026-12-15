@@ -1,0 +1,32 @@
+# =============================================================================
+# partitions.csv — Découpage de la mémoire flash (16 Mo) de la carte
+# =============================================================================
+# La flash est comme un disque : on la découpe en partitions. Chaque ligne donne
+# le nom, le type, le sous-type, l'adresse de début et la taille.
+#
+#   nvs      : la mémoire permanente « clé → valeur » (≈ un petit registre).
+#              Le réseau Wi-Fi enregistré s'y trouve.
+#   phy_init : les réglages de la radio.
+#   factory  : le programme, images des cadrans comprises. 8 Mo.
+#
+# TAILLE DU PROGRAMME
+#   Les cadrans et le menu sont faits d'images rangées dans le programme : il
+#   grossit vite (3,6 Mo quand cette partition est passée de 4 à 8 Mo). À la fin
+#   de chaque compilation, idf.py écrit la place qui reste :
+#       rond.bin binary size 0x... bytes. Smallest app partition is 0x800000
+#       bytes. 0x... bytes (..%) free.
+#   Si la compilation échoue avec « app partition is too small », augmenter la
+#   taille de factory ci-dessous (la flash fait 16 Mo ; factory commence à
+#   64 Ko, elle peut donc aller jusqu'à presque 16 Mo), puis recompiler et
+#   flasher. Rien d'autre à changer : sdkconfig.defaults désigne déjà ce
+#   fichier et une flash de 16 Mo.
+#
+#   Agrandir factory ne déplace pas nvs : le réseau Wi-Fi retenu est conservé.
+#
+# Le reste de la flash (environ 8 Mo) est libre pour la suite du projet.
+# Les adresses réelles sont affichées par : idf.py partition-table
+# =============================================================================
+# Nom,      Type, SousType, Offset,   Taille
+nvs,        data, nvs,      0x9000,   0x6000
+phy_init,   data, phy,      0xf000,   0x1000
+factory,    app,  factory,  0x10000,  8M

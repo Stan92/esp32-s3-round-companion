@@ -1,0 +1,88 @@
+# =============================================================================
+# sdkconfig.defaults — Valeurs de configuration par défaut du projet
+# =============================================================================
+# Au premier "idf.py build", ESP-IDF génère le fichier "sdkconfig" (la
+# configuration complète, environ 2000 options) en partant de ces valeurs.
+# C'est l'équivalent d'un appsettings.json qui ne contient que ce qu'on change.
+#
+# Après avoir modifié ce fichier : supprimer "sdkconfig" puis relancer
+# "idf.py build", sinon l'ancien sdkconfig garde la priorité.
+# =============================================================================
+
+# Puce cible : ESP32-S3 (évite d'avoir à lancer "idf.py set-target esp32s3").
+CONFIG_IDF_TARGET="esp32s3"
+
+# La flash de la carte fait 16 Mo (la valeur par défaut d'ESP-IDF est 2 Mo).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# Découpage de la flash : celui du fichier partitions.csv.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Mémoire supplémentaire (PSRAM) : 8 Mo, soudés dans la puce ESP32-S3R8, reliés
+# par huit fils de données (« octal »). Les gros blocs de mémoire y vont d'eux-mêmes.
+# Si elle ne répond pas, la carte démarre quand même avec sa seule mémoire interne.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# La carte a peu de mémoire rapide (environ 300 Ko, partagés avec le Wi-Fi) et
+# beaucoup de mémoire supplémentaire (8 Mo). Deux réglages pour ménager la première :
+#  - tout bloc de plus de 4 Ko va dans la mémoire supplémentaire (16 Ko par défaut) ;
+#  - les connexions chiffrées (HTTPS : météo, radio) y rangent aussi leurs tampons.
+# Sans eux, la radio en marche ne laissait que 19 Ko de mémoire rapide : le serveur
+# web n'arrivait plus à envoyer une page entière.
+# La puce a deux mémoires : une petite, rapide (340 Ko), et une grande, plus lente (la
+# PSRAM, 8 Mo). Le Wi-Fi, la radio et la page web ensemble vidaient la petite : le Wi-Fi ne
+# trouvait plus de place, et tout se coupait. Donc :
+# - au-dessus de 1024 octets, une réservation ordinaire va dans la grande ;
+# - les tampons du Wi-Fi et du réseau vont dans la grande quand c'est possible.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# - chaque taille de police retient les écarts entre paires de lettres déjà calculés : 64
+#   paires au lieu de 256, car ces petites réserves restent dans la mémoire rapide.
+CONFIG_LV_TINY_TTF_CACHE_KERNING_CNT=64
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# Processeur à pleine vitesse (240 MHz au lieu de 160).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Les messages de la carte (logs) sortent par la prise USB-C, qui est reliée
+# directement à la puce : pas de convertisseur USB-série sur cette carte.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Horloge de FreeRTOS : 1000 battements par seconde au lieu de 100.
+# vTaskDelay(1) dure alors 1 ms et non 10 ms.
+CONFIG_FREERTOS_HZ=1000
+
+# La pile de la tâche principale (celle qui exécute app_main) : 8 Ko au lieu de
+# 3,5. Elle construit les écrans et les codes QR, qui en demandent davantage.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# ----- Écran (bibliothèque LVGL) ---------------------------------------------
+# Code QR : LVGL sait en dessiner un (lv_qrcode).
+CONFIG_LV_USE_QRCODE=y
+# Police : LVGL dessine les caractères à partir d'un fichier .ttf intégré au
+# firmware. Sa police d'origine n'a pas les lettres accentuées.
+CONFIG_LV_USE_TINY_TTF=y
+# Les pictogrammes (coche, croix, Wi-Fi) viennent de la police d'origine de LVGL,
+# en grande taille.
+CONFIG_LV_FONT_MONTSERRAT_28=y
+# Mémoire de LVGL : celle du système (qui déborde en PSRAM pour les gros blocs)
+# au lieu de sa petite réserve interne de 64 Ko.
+CONFIG_LV_USE_CLIB_MALLOC=y
+
+# Vitesse de l'affichage.
+# - Le programme est compilé « pour la vitesse » (-O2) et non « pour le débogage »
+#   (-Og, le choix d'origine) : le dessin de l'écran, fait par calcul, y gagne beaucoup.
+#   (≈ passer de Debug à Release en .NET.)
+# - L'écran est redessiné au plus toutes les 20 ms (50 images par seconde) au
+#   lieu de 33 ms : les glissements sont plus fluides.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_LV_DEF_REFR_PERIOD=20
+
+# ----- Serveur web -------------------------------------------------------------
+# Un téléphone qui rejoint le réseau de la carte envoie des requêtes aux en-têtes
+# longs : on leur laisse 1024 octets au lieu de 512.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024

@@ -1,0 +1,24 @@
+# =============================================================================
+# Le dépôt contient ce qu'il faut pour compiler le programme et l'installer sur
+# une carte, et rien d'autre.
+# =============================================================================
+
+# Fichiers générés par ESP-IDF : "idf.py build" les refait.
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+
+# Réglages de l'éditeur : propres à chaque poste (chemins locaux, port COM).
+.vscode/
+.clangd
+.cache/
+
+# Outils de mise au point : lecture des messages, fabrication des images. Leur
+# résultat (faces.bin, FaceAssets.h, WeatherSprites.h) est dans le dépôt.
+/tools/
+
+# Fichiers passagers.
+__pycache__/
+*.pyc
+*.log

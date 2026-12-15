@@ -1,0 +1,894 @@
+<!doctype html>
+<!--
+  L'application web de la carte, ouverte depuis un téléphone ou un ordinateur relié au
+  même réseau (le code QR de Réglages y mène). Quatre onglets, en bas de l'écran :
+
+    Télécommande   les entrées du menu de la carte, puis les commandes de l'écran affiché :
+                   le cadran pour la montre ; la station, le volume, la pause et
+                   l'interface pour la radio
+    Réveils        les trois réveils : heure, jours, son
+    Stations       les stations de radio retenues : ordre, retrait, ajout depuis
+                   l'annuaire radio-browser.info (par genre ou par nom)
+    Réglages       luminosité, sons, Wi-Fi, renseignements sur la carte, redémarrage
+
+  C'est le navigateur, et non la carte, qui interroge l'annuaire des radios : la carte
+  n'a ni la mémoire ni le besoin de le parcourir. Elle ne reçoit que la liste finale.
+
+  Les adresses de la carte utilisées :
+
+    /api/etat       lue toutes les deux secondes : l'écran affiché, le cadran, la radio,
+                    les réglages
+    /api/commande   écrite à chaque touche : « nom=suivante », « nom=ouvrir&valeur=3 »...
+    /api/stations   lue pour connaître la liste ; écrite pour la remplacer (un texte :
+                    une station par ligne, le nom et l'adresse séparés par une tabulation)
+
+  La page ne télécharge rien d'autre qu'elle-même : ni police, ni image, ni bibliothèque.
+  Les pictogrammes sont dessinés dans la page.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- Pas de zoom : la page se comporte comme une application. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ma carte</title>
+<meta name="theme-color" content="#0C1016">
+<link rel="icon" href="data:,">
+<style>
+  /* Les couleurs : sombres et sobres, avec un seul bleu pour ce qui est choisi ou
+     principal. L'ambre ne sert qu'au réveil qui sonne, le rouge à ce qui efface. */
+  :root {
+    --fond: #0C1016; --barre: #0F141B; --carte: #141A22; --creux: #1D2631; --bord: #222B36; --choisi: #2B3644;
+    --texte: #EEF2F6; --gris: #93A0AE; --bleu: #7CC4F0; --bleu-voile: #7CC4F01F; --encre: #06121B;
+    --vert: #5BD08A; --ambre: #FFC857; --rouge: #FF8A7A;
+    --rayon: 14px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  /* Ni zoom ni glissement de côté : seul le défilement vertical est permis. "touch-action"
+     dit au navigateur quels gestes il traite lui-même ; "overflow-x" coupe ce qui dépasserait. */
+  html, body { overflow-x: hidden; overscroll-behavior-x: none; touch-action: pan-y; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font-size: 15px; line-height: 1.4;
+         font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 0 16px calc(104px + env(safe-area-inset-bottom)); }
+  section { display: flex; flex-direction: column; gap: 14px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 22px; font-weight: 650; }
+  p { font-size: 14px; line-height: 1.5; color: var(--gris); }
+  p b { color: var(--texte); font-weight: 600; overflow-wrap: anywhere; }
+
+  /* Un pictogramme : un dessin au trait, de la couleur du texte qui l'entoure. */
+  .picto { width: 22px; height: 22px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7;
+           stroke-linecap: round; stroke-linejoin: round; }
+
+  /* L'en-tête, commun aux quatre onglets : le nom de la carte et l'état de la liaison. */
+  header { display: flex; align-items: center; gap: 12px; padding: calc(18px + env(safe-area-inset-top)) 0 18px; }
+  header div { flex: 1; min-width: 0; }
+  h1 { font-size: 19px; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sous-titre { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #liaison { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px; background: var(--creux);
+             color: var(--gris); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  #liaison::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  #liaison.oui { color: var(--vert); background: #5BD08A1F; }
+  #liaison.non { color: var(--rouge); background: #FF8A7A1F; }
+
+  /* Le titre d'un groupe : petit, discret, au-dessus de sa carte. */
+  h3 { margin-top: 8px; color: var(--gris); font-size: 12px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; }
+  .titre-groupe { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .titre-groupe p { font-size: 13px; }
+  #page-telecommande .titre-groupe:first-child h3 { margin-top: 0; }
+
+  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 16px;
+           display: flex; flex-direction: column; gap: 16px; }
+  .liste { padding: 0 16px; gap: 0; }
+  .vide { padding: 20px 0; text-align: center; }
+
+  /* Les boutons. "touche" est le bouton ordinaire ; "vive", le bouton principal. */
+  button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; transition: background-color .15s, border-color .15s, color .15s; }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; }
+  button:not(:disabled):active { filter: brightness(1.3); }
+  .touche { flex: 1; min-height: 48px; padding: 0 16px; border-radius: 12px; background: var(--creux); font-weight: 600; }
+  .touche.vive { background: var(--bleu); color: var(--encre); }
+  .touche.danger { color: var(--rouge); }
+  .rangee { display: flex; gap: 10px; align-items: center; }
+  .rond { flex-shrink: 0; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--creux); }
+  .rond.vif { width: 62px; height: 62px; background: var(--bleu); color: var(--encre); }
+  .rond.vif .picto { width: 26px; height: 26px; }
+
+  /* Les entrées du menu de la carte : six tuiles. Celle de l'écran affiché est allumée. */
+  .menu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .menu button { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 14px 4px 12px; border-radius: var(--rayon);
+                 background: var(--carte); border: 1px solid var(--bord); color: var(--gris); font-size: 14px; font-weight: 600; }
+  .menu button[aria-pressed=true] { background: var(--bleu-voile); border-color: var(--bleu); color: var(--texte); }
+  .menu button[aria-pressed=true] .picto { color: var(--bleu); }
+
+  .nom { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grand-nom { font-size: 19px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+  .detail { font-size: 13px; color: var(--gris); }
+  .extensible { flex: 1; min-width: 0; }
+  .commandes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+
+  /* Une glissière. La part déjà remplie est dessinée par un dégradé qui s'arrête net à
+     la position du bouton ; "--part" (de 0 à 1) est écrite par la fonction remplir(). */
+  .glissiere { display: flex; align-items: center; gap: 12px; color: var(--gris); }
+  .glissiere output { min-width: 46px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; }
+  input[type=range] { --part: 0; --fin: calc(11px + var(--part) * (100% - 22px)); flex: 1; min-width: 0; height: 44px; margin: 0;
+                      appearance: none; -webkit-appearance: none; cursor: pointer; border-radius: 8px;
+                      background: linear-gradient(to right, var(--bleu) var(--fin), var(--creux) var(--fin)) center / 100% 4px no-repeat; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #FFF; box-shadow: 0 1px 4px #0008; }
+  input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #FFF; box-shadow: 0 1px 4px #0008; }
+
+  /* Un choix entre quelques possibilités, dans une seule barre. */
+  .segments { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--creux); }
+  .segments button { flex: 1; min-width: 0; min-height: 40px; border-radius: 9px; color: var(--gris); font-size: 14px; font-weight: 600; }
+  .segments button[aria-pressed=true] { background: var(--choisi); color: var(--texte); box-shadow: 0 1px 2px #0005; }
+
+  /* Des pastilles à choisir : les cadrans et les genres de radio. */
+  .pastilles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pastille { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--creux); border: 1px solid transparent; color: var(--gris); font-size: 14px; font-weight: 600; }
+  .pastille[aria-pressed=true] { background: var(--bleu-voile); border-color: var(--bleu); color: var(--texte); }
+  #cadrans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #cadrans .pastille { padding: 0 4px; border-radius: 12px; }
+
+  /* Une ligne par station : son nom, un détail, et ses boutons. */
+  .ligne { min-height: 60px; display: flex; align-items: center; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--bord); }
+  .ligne:last-child { border-bottom: 0; }
+  .ligne .texte { flex: 1; min-width: 0; padding-right: 8px; }
+  .ligne .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .petit { flex-shrink: 0; width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; color: var(--gris); }
+  .petit .picto { width: 20px; height: 20px; }
+  .ajout { flex-shrink: 0; height: 44px; padding: 0 14px; border-radius: 10px; background: var(--bleu-voile); color: var(--bleu); font-size: 14px; font-weight: 600; }
+  /* Dans la télécommande, la ligne entière est un bouton : elle lance la station. */
+  .choix { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 0; text-align: left; border-bottom: 1px solid var(--bord); }
+  .choix:last-child { border-bottom: 0; }
+  .choix .nom { flex: 1; min-width: 0; font-weight: 500; }
+  .choix[aria-pressed=true] { color: var(--bleu); }
+  .choix[aria-pressed=true] .nom { font-weight: 650; }
+
+  .recherche { display: flex; gap: 8px; }
+  input[type=search] { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; appearance: none; -webkit-appearance: none;
+                       border: 1px solid var(--bord); background: var(--creux); color: var(--texte); font: inherit; font-size: 16px; }
+  input[type=search]::placeholder { color: var(--gris); opacity: 1; }
+  .recherche .touche { flex: 0 0 auto; }
+
+  /* Une option : son intitulé à gauche, son interrupteur à droite. L'interrupteur est une
+     case à cocher ordinaire, dessinée autrement. */
+  .option { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer; }
+  input[type=checkbox] { appearance: none; -webkit-appearance: none; flex-shrink: 0; width: 50px; height: 30px; margin: 0; padding: 3px; border-radius: 15px;
+                         background: #3A4756; cursor: pointer; transition: background-color .18s; }
+  input[type=checkbox]::before { content: ""; display: block; width: 24px; height: 24px; border-radius: 50%; background: #FFF; box-shadow: 0 1px 3px #0006; transition: transform .18s; }
+  input[type=checkbox]:checked { background: var(--bleu); }
+  input[type=checkbox]:checked::before { transform: translateX(20px); }
+  #veille button { padding: 0; }
+  #veille button:first-child { flex: 1.7; }   /* « Jamais » est plus long que les nombres */
+  .groupe { display: flex; flex-direction: column; gap: 10px; }
+  .option + .option, .separe { border-top: 1px solid var(--bord); padding-top: 16px; }
+
+  /* Les réveils. */
+  #reveils { display: flex; flex-direction: column; gap: 14px; }
+  .reveil .haut { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .reveil input[type=time] { min-width: 0; height: 52px; padding: 0 12px; margin-left: -12px; border: 0; border-radius: 12px; background: none; color: var(--texte);
+                             font: inherit; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* La petite horloge que les navigateurs d'ordinateur ajoutent au champ : ramenée à une taille discrète. */
+  .reveil input[type=time]::-webkit-calendar-picker-indicator { width: 18px; height: 18px; padding: 0; opacity: .55; cursor: pointer; }
+  .reveil p::first-letter { text-transform: uppercase; }
+  .reveil .jours { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  .reveil .jours .pastille { padding: 0; border-radius: 12px; }
+  .reveil.coupe input[type=time] { color: var(--gris); }
+  .alerte { border-color: var(--ambre); }
+  .alerte .grand-nom { display: flex; align-items: center; gap: 10px; }
+  .alerte .picto { color: var(--ambre); }
+
+  .message { min-height: 21px; }
+  .message.ok { color: var(--vert); }
+  .message.erreur { color: var(--rouge); }
+
+  /* Un tableau de renseignements : l'intitulé à gauche, la valeur à droite. */
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; }
+  dt { color: var(--gris); }
+  dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+  /* Les onglets, collés en bas comme dans une application de téléphone. */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--barre); border-top: 1px solid var(--bord);
+        padding-bottom: env(safe-area-inset-bottom); }
+  nav div { max-width: 520px; margin: 0 auto; display: flex; padding: 4px 6px 6px; }
+  nav button { flex: 1; min-width: 0; min-height: 56px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+               border-radius: 10px; color: var(--gris); font-size: 12px; font-weight: 600; }
+  nav button[aria-selected=true] { color: var(--bleu); }
+
+  /* Pour qui a demandé moins d'animations à son appareil. */
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<!-- Les pictogrammes, dessinés une seule fois ici et repris partout par leur nom
+     (≈ des ressources partagées en WPF). Ils sont dans la page : rien à télécharger. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="p-montre" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="p-meteo" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 9.5a4.2 4.2 0 0 1 .5 8.5z"/></symbol>
+  <symbol id="p-reveil" viewBox="0 0 24 24"><path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 2H5z"/><path d="M10 20.8a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="p-radio" viewBox="0 0 24 24"><path d="M4 14v-4M8 17V7M12 14.500v-5M16 19V5M20 14v-4"/></symbol>
+  <symbol id="p-reglages" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h2M10 12h10M4 17h10M18 17h2"/><circle cx="15" cy="7" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+  <symbol id="p-jeu" viewBox="0 0 24 24"><path d="M15 4a8.500 8.500 0 1 1-6 0M9.500 15.500a4.300 4.300 0 1 1 5 0"/><circle cx="12" cy="12" r=".8" fill="currentColor"/></symbol>
+  <symbol id="p-telecommande" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="3"/><circle cx="12" cy="8" r="1.6"/><path d="M10.500 13.500h3M10.500 17h3"/></symbol>
+  <symbol id="p-liste" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.500 7h.01M4.500 12h.01M4.500 17h.01"/></symbol>
+  <symbol id="p-avant" viewBox="0 0 24 24"><path d="M18 6v12l-9-6zM6 6v12"/></symbol>
+  <symbol id="p-apres" viewBox="0 0 24 24"><path d="M6 6v12l9-6zM18 6v12"/></symbol>
+  <symbol id="p-lecture" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
+  <symbol id="p-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="3.200"/></symbol>
+  <symbol id="p-son" viewBox="0 0 24 24"><path d="M4 10v4h3l4 3.500v-11L7 10zM15 9a4 4 0 0 1 0 6M17.500 6.500a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="p-soleil" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.800"/><path d="M12 3.500v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600L18 18M6 18l1.400-1.400M16.600 7.400L18 6"/></symbol>
+  <symbol id="p-gauche" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
+  <symbol id="p-droite" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
+  <symbol id="p-monter" viewBox="0 0 24 24"><path d="M6 14.500l6-6 6 6"/></symbol>
+  <symbol id="p-descendre" viewBox="0 0 24 24"><path d="M6 9.500l6 6 6-6"/></symbol>
+  <symbol id="p-retirer" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+</svg>
+
+<main>
+  <header>
+    <div><h1 id="titre">Ma carte</h1><p id="sous-titre">Lecture de l'état…</p></div>
+    <span id="liaison" role="status">Connexion</span>
+  </header>
+
+  <!-- ======================================================= Télécommande -->
+  <section id="page-telecommande">
+    <!-- Un réveil sonne : de quoi l'arrêter d'ici, avant tout le reste. -->
+    <div class="carte alerte" id="bloc-sonnerie" hidden>
+      <div class="grand-nom"><svg class="picto" aria-hidden="true"><use href="#p-reveil"/></svg>Le réveil sonne</div>
+      <div class="rangee">
+        <button class="touche" data-commande="reveil_encore">Encore 5 min</button>
+        <button class="touche vive" data-commande="reveil_arreter">Arrêter</button>
+      </div>
+    </div>
+
+    <div class="titre-groupe"><h3>Écran de la carte</h3><p id="ecran"></p></div>
+    <div class="menu" id="menu"></div>
+
+    <div class="carte" id="bloc-montre" hidden>
+      <div class="rangee">
+        <div class="extensible"><div class="detail">Cadran</div><div class="grand-nom" id="cadran-nom"></div></div>
+        <button class="rond" id="cadran-avant" aria-label="Cadran précédent"><svg class="picto" aria-hidden="true"><use href="#p-gauche"/></svg></button>
+        <button class="rond" id="cadran-apres" aria-label="Cadran suivant"><svg class="picto" aria-hidden="true"><use href="#p-droite"/></svg></button>
+      </div>
+      <div class="pastilles" id="cadrans"></div>
+    </div>
+
+    <div class="carte" id="bloc-radio" hidden>
+      <div><div class="grand-nom" id="radio-nom">Radio</div><div class="detail" id="radio-etat"></div></div>
+      <div class="commandes">
+        <button class="rond" data-commande="precedente" aria-label="Station précédente"><svg class="picto" aria-hidden="true"><use href="#p-avant"/></svg></button>
+        <button class="rond vif" data-commande="lecture" id="radio-lecture" aria-label="Lecture"><svg class="picto" aria-hidden="true"><use href="#p-lecture"/></svg></button>
+        <button class="rond" data-commande="suivante" aria-label="Station suivante"><svg class="picto" aria-hidden="true"><use href="#p-apres"/></svg></button>
+      </div>
+      <div class="glissiere">
+        <svg class="picto" aria-hidden="true"><use href="#p-son"/></svg>
+        <input type="range" id="volume" min="0" max="100" step="5" aria-label="Volume">
+        <output id="volume-valeur" for="volume"></output>
+      </div>
+      <div class="segments" id="radio-habillages" role="group" aria-label="Interface de la radio sur la carte"></div>
+    </div>
+    <div class="carte liste" id="radio-stations" hidden></div>
+
+    <p id="bloc-autre" hidden></p>
+
+    <!-- La radio joue pendant que la carte montre autre chose : juste de quoi l'arrêter. -->
+    <div class="carte" id="bloc-fond" hidden>
+      <div class="rangee">
+        <div class="extensible"><div class="detail">La radio joue</div><div class="nom" id="fond-nom"></div></div>
+        <button class="rond" data-commande="lecture" aria-label="Mettre la radio en pause"><svg class="picto" aria-hidden="true"><use href="#p-pause"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ Réveils -->
+  <section id="page-reveils" hidden>
+    <h2>Réveils</h2>
+    <div id="reveils"></div>
+    <p>La carte doit rester branchée pour sonner. Sans Wi-Fi, elle sonne en mélodie (Clair de lune, de Debussy).</p>
+  </section>
+
+  <!-- =========================================================== Stations -->
+  <section id="page-stations" hidden>
+    <h2>Stations de radio</h2>
+    <div class="titre-groupe"><h3>Sur la carte</h3><p id="limite"></p></div>
+    <div class="carte liste" id="stations"><p class="vide">Lecture de la liste…</p></div>
+    <button class="touche vive" id="enregistrer" disabled>Enregistrer sur la carte</button>
+    <p class="message" id="message" role="status"></p>
+
+    <h3>Ajouter une station</h3>
+    <form class="recherche" id="formulaire">
+      <input type="search" id="nom" placeholder="Nom de la station" aria-label="Nom de la station" autocomplete="off">
+      <button type="submit" class="touche">Chercher</button>
+    </form>
+    <div class="pastilles" id="genres"></div>
+    <label class="option">Stations françaises seulement <input type="checkbox" id="france" checked></label>
+    <div class="carte liste" id="resultats"></div>
+    <p>L'annuaire est celui de radio-browser.info, tenu par des bénévoles. Seules les stations que la carte sait lire (MP3 et AAC) sont proposées.</p>
+  </section>
+
+  <!-- =========================================================== Réglages -->
+  <section id="page-reglages" hidden>
+    <h2>Réglages</h2>
+
+    <h3>Écran et son</h3>
+    <div class="carte">
+      <div>
+        <label for="luminosite">Luminosité de l'écran</label>
+        <div class="glissiere">
+          <svg class="picto" aria-hidden="true"><use href="#p-soleil"/></svg>
+          <input type="range" id="luminosite" min="10" max="100" step="10">
+          <output id="luminosite-valeur" for="luminosite"></output>
+        </div>
+      </div>
+      <div class="separe groupe">
+        <div>Mise en veille de l'écran <span class="detail" id="veille-valeur"></span></div>
+        <div class="segments" id="veille" role="group" aria-label="Délai avant la veille de l'écran, en minutes"></div>
+        <p>L'écran se rallume quand tu le touches ou quand tu prends la carte en main. La radio et les réveils continuent.</p>
+      </div>
+      <label class="option separe">Jouer deux notes au démarrage <input type="checkbox" id="sons"></label>
+    </div>
+
+    <h3><label for="nom-carte">Nom de la carte</label></h3>
+    <div class="carte">
+      <form class="recherche" id="renommer">
+        <input type="search" id="nom-carte" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button type="submit" class="touche">Renommer</button>
+      </form>
+      <p>Lettres sans accent, chiffres et tirets. C'est aussi l'adresse de la carte, <b id="nom-local"></b>, et le nom du Wi-Fi qu'elle crée.</p>
+    </div>
+
+    <h3>Wi-Fi</h3>
+    <div class="carte">
+      <dl><dt>Réseau</dt><dd id="reseau">…</dd><dt>Adresse</dt><dd id="adresse">…</dd></dl>
+      <button class="touche" id="autre-reseau">Changer de réseau</button>
+      <p>La carte crée son propre Wi-Fi et affiche un code QR pour lui donner un autre réseau. Si personne ne le rejoint, elle revient sur celui-ci au bout de deux minutes.</p>
+      <button class="touche danger" id="oublier">Oublier ce réseau</button>
+      <p>Même chose, mais la carte efface ce réseau de sa mémoire.</p>
+    </div>
+
+    <h3>À propos</h3>
+    <div class="carte">
+      <dl>
+        <dt>Version</dt><dd id="version">…</dd>
+        <dt>Mémoire rapide libre</dt><dd id="memoire">…</dd>
+        <dt>Allumée depuis</dt><dd id="duree">…</dd>
+      </dl>
+      <button class="touche" id="redemarrer">Redémarrer la carte</button>
+    </div>
+    <p class="message" id="message-reglages" role="status"></p>
+  </section>
+</main>
+
+<nav><div role="tablist">
+  <button role="tab" data-page="telecommande" aria-selected="true"><svg class="picto" aria-hidden="true"><use href="#p-telecommande"/></svg>Télécommande</button>
+  <button role="tab" data-page="reveils" aria-selected="false"><svg class="picto" aria-hidden="true"><use href="#p-reveil"/></svg>Réveils</button>
+  <button role="tab" data-page="stations" aria-selected="false"><svg class="picto" aria-hidden="true"><use href="#p-liste"/></svg>Stations</button>
+  <button role="tab" data-page="reglages" aria-selected="false"><svg class="picto" aria-hidden="true"><use href="#p-reglages"/></svg>Réglages</button>
+</div></nav>
+
+<script>
+// Les entrées du menu de la carte (leur nom et leur pictogramme), ses cadrans et les
+// habillages de sa radio, dans l'ordre de la carte.
+const MENU = [['Montre', 'montre'], ['Météo', 'meteo'], ['Réveil', 'reveil'], ['Radio', 'radio'], ['Réglages', 'reglages'], ['Jeu', 'jeu']];
+const HABILLAGES = ['Anneau', 'Onde néon'];
+// Les délais de mise en veille que la carte accepte, en minutes (0 = jamais).
+const VEILLES = [0, 1, 2, 5, 10, 30];
+const CADRANS = ['Aurore', 'Orbites', 'Atelier', 'Chronographe', 'Lune', 'Lume'];
+// Le nom que la carte donne à l'écran affiché, et l'entrée du menu qui lui correspond.
+const ECRANS = { montre: 0, meteo: 1, reveil: 2, radio: 3, reglages: 4, jeu: 5 };
+const NOMS_ECRANS = { montre: 'la montre', menu: 'le menu', meteo: 'la météo', radio: 'la radio', reveil: 'le réveil', jeu: 'le jeu', sonnerie: 'le réveil qui sonne', reglages: 'les réglages', autre: 'un autre écran' };
+
+// Les stations : les limites sont celles de la carte.
+const MAXIMUM = 12, NOM_MAXIMUM = 40, ADRESSE_MAXIMUM = 240;
+// Les serveurs de l'annuaire : si le premier ne répond pas, on essaie le suivant.
+const ANNUAIRES = ['de1.api.radio-browser.info', 'de2.api.radio-browser.info', 'fi1.api.radio-browser.info', 'nl1.api.radio-browser.info'];
+// Les genres proposés : le nom affiché, et le mot-clé de l'annuaire (en anglais).
+const GENRES = [['Les plus écoutées', ''], ['Info', 'news'], ['Pop', 'pop'], ['Rock', 'rock'], ['Jazz', 'jazz'],
+                ['Classique', 'classical'], ['Rap', 'rap'], ['Électro', 'electro']];
+
+let etat = null;        // le dernier état lu de la carte (voir /api/etat)
+let stations = [];      // la liste affichée dans l'onglet Stations : { nom, adresse }
+let retenues = [];      // la liste telle que la carte l'a enregistrée (pour la télécommande)
+let modifie = false;    // la liste a changé depuis le dernier enregistrement
+let genre = '';         // le mot-clé du genre choisi ('' = tous)
+let dessine = '';       // ce que les listes de boutons de la télécommande montrent (voir suivre)
+let reveilEnMain = 0;   // instant du dernier réveil touché (même rôle que reglageEnMain)
+let volumeEnMain = 0;   // instant du dernier volume touché (même rôle que reglageEnMain)
+let echecs = 0;         // nombre de lectures de l'état manquées de suite
+let veilleDessinee = -1; // le délai de veille que les boutons montrent
+let reglageEnMain = 0;  // instant du dernier réglage touché : l'état relu ne l'écrase pas aussitôt
+
+const $ = (id) => document.getElementById(id);
+
+// Fabrique un élément (≈ new Control { ... }) : le texte passe par textContent, jamais
+// par du HTML, car les noms viennent d'un annuaire ouvert à tous.
+function element(type, classe, texte) {
+  const e = document.createElement(type);
+  if (classe) e.className = classe;
+  if (texte !== undefined) e.textContent = texte;
+  return e;
+}
+
+// Un pictogramme, pris parmi les dessins du haut de la page. Un élément SVG se fabrique
+// avec createElementNS : le SVG a son propre « espace de noms », distinct du HTML.
+function picto(nom) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const dessin = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'picto');
+  svg.setAttribute('aria-hidden', 'true');
+  dessin.setAttribute('href', '#p-' + nom);
+  svg.append(dessin);
+  return svg;
+}
+
+// Un petit bouton qui ne montre qu'un pictogramme : "titre" est lu par les lecteurs d'écran.
+function boutonPicto(nom, titre, action) {
+  const b = element('button', 'petit');
+  b.type = 'button';
+  b.append(picto(nom));
+  b.setAttribute('aria-label', titre);
+  b.onclick = action;
+  return b;
+}
+
+// Les boutons d'une barre de choix : un par nom, celui du rang "choisi" est allumé.
+function segments(noms, choisi, action) {
+  return noms.map((nom, rang) => {
+    const b = element('button', '', nom);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(rang === choisi));
+    b.onclick = () => action(rang);
+    return b;
+  });
+}
+
+// Met à jour une glissière : sa valeur, la part colorée de son trait, et le texte à côté.
+function remplir(id, valeur) {
+  const g = $(id);
+  if (valeur !== undefined) g.value = valeur;
+  g.style.setProperty('--part', (g.value - g.min) / (g.max - g.min));
+  $(id + '-valeur').textContent = g.value + ' %';
+}
+
+// L'état de la liaison avec la carte, en haut de la page.
+function liaison(presente) {
+  $('liaison').textContent = presente ? 'En ligne' : 'Hors ligne';
+  $('liaison').className = presente ? 'oui' : 'non';
+}
+
+// Une pastille à choisir.
+function pastille(texte, choisie, action) {
+  const p = element('button', 'pastille', texte);
+  p.type = 'button';
+  p.setAttribute('aria-pressed', String(choisie));
+  p.onclick = action;
+  return p;
+}
+
+// ------------------------------------------------------------------ les onglets
+function montrer(page) {
+  for (const onglet of document.querySelectorAll('nav button')) {
+    const choisi = onglet.dataset.page === page;
+    onglet.setAttribute('aria-selected', String(choisi));
+    $('page-' + onglet.dataset.page).hidden = !choisi;
+  }
+  window.scrollTo(0, 0);
+}
+
+// ------------------------------------------------------------- la télécommande
+// Envoie une commande à la carte, puis relit son état.
+async function commander(nom, valeur, texte) {
+  try {
+    const corps = new URLSearchParams({ nom: nom, valeur: valeur === undefined ? 0 : valeur, texte: texte || '' });
+    await fetch('/api/commande', { method: 'POST', body: corps });
+    setTimeout(suivre, 300);   // le temps que la carte l'exécute
+  } catch (erreur) { /* la carte ne répond pas : l'état affiché le dira */ }
+}
+
+// Relit l'état toutes les deux secondes. Le délai part de la FIN de la lecture précédente :
+// si la carte est lente, les demandes ne s'empilent pas (avec setInterval, elles le feraient).
+async function surveiller() {
+  await suivre();
+  setTimeout(surveiller, 2000);
+}
+
+// Lit l'état de la carte et met toute la page à jour.
+async function suivre() {
+  // Au bout de huit secondes, on abandonne la demande (≈ un CancellationTokenSource avec délai).
+  const abandon = new AbortController();
+  const delai = setTimeout(() => abandon.abort(), 8000);
+  try {
+    const reponse = await fetch('/api/etat', { cache: 'no-store', signal: abandon.signal });
+    etat = await reponse.json();
+    echecs = 0;
+  } catch (erreur) {
+    // Une seule lecture manquée arrive : on ne l'annonce qu'à la deuxième de suite.
+    echecs++;
+    if (echecs >= 2) {
+      liaison(false);
+      $('sous-titre').textContent = 'La carte ne répond pas. Nouvel essai en cours…';
+    }
+    return;
+  } finally {
+    clearTimeout(delai);
+  }
+
+  $('titre').textContent = etat.carte || 'Ma carte';
+  liaison(true);
+  $('sous-titre').textContent = [etat.adresse, etat.reseau].filter(Boolean).join(' · ');
+  $('ecran').textContent = etat.endormi ? 'En veille' : 'Affiche ' + (NOMS_ECRANS[etat.ecran] || NOMS_ECRANS.autre);
+
+  const radio = etat.radio;
+  const cle = JSON.stringify([etat.ecran, etat.cadran, radio.marche, radio.station, radio.habillage, retenues]);
+  const refaire = cle !== dessine;   // les listes de boutons ne sont refaites que si elles changent :
+  dessine = cle;                     // refaire un bouton sous un doigt ferait perdre l'appui
+
+  // Les tuiles du menu : celle de l'écran affiché est allumée.
+  if (refaire) $('menu').replaceChildren(...MENU.map(([nom, dessin], rang) => {
+    const tuile = element('button');
+    tuile.type = 'button';
+    tuile.append(picto(dessin), nom);
+    tuile.setAttribute('aria-pressed', String(ECRANS[etat.ecran] === rang));
+    tuile.onclick = () => commander('ouvrir', rang);
+    return tuile;
+  }));
+
+  // Les commandes de l'écran affiché.
+  $('bloc-montre').hidden = etat.ecran !== 'montre';
+  $('cadran-nom').textContent = CADRANS[etat.cadran] || '';
+  if (refaire) $('cadrans').replaceChildren(...CADRANS.map((nom, rang) => pastille(nom, rang === etat.cadran, () => commander('cadran', rang))));
+
+  // La télécommande de la radio n'apparaît que si la radio est à l'écran. Si elle joue
+  // pendant que la carte montre autre chose, une ligne discrète permet de l'arrêter.
+  $('bloc-radio').hidden = etat.ecran !== 'radio';
+  $('radio-stations').hidden = etat.ecran !== 'radio' || retenues.length === 0;
+  $('bloc-fond').hidden = etat.ecran === 'radio' || !radio.marche;
+  const station = retenues[radio.station];
+  $('radio-nom').textContent = station ? station.nom : 'Radio';
+  $('radio-etat').textContent = radio.etat + (station ? ' · station ' + (radio.station + 1) + ' sur ' + retenues.length : '');
+  $('fond-nom').textContent = station ? station.nom : 'Radio';
+  if (Date.now() - volumeEnMain > 1500) remplir('volume', radio.volume);
+  $('radio-lecture').setAttribute('aria-label', radio.marche ? 'Pause' : 'Lecture');
+  $('radio-lecture').querySelector('use').setAttribute('href', radio.marche ? '#p-pause' : '#p-lecture');
+  if (refaire) $('radio-habillages').replaceChildren(...segments(HABILLAGES, radio.habillage, (rang) => commander('habillage', rang)));
+  if (refaire) $('radio-stations').replaceChildren(...retenues.map((s, rang) => {
+    const enCours = radio.marche && rang === radio.station;
+    const ligne = element('button', 'choix');
+    ligne.type = 'button';
+    ligne.setAttribute('aria-pressed', String(enCours));
+    ligne.append(element('span', 'nom', s.nom));
+    if (enCours) ligne.append(picto('radio'));
+    ligne.onclick = () => commander('station', rang);
+    return ligne;
+  }));
+
+  $('bloc-sonnerie').hidden = !etat.sonne;
+  if (Date.now() - reveilEnMain > 1500) dessinerReveils();
+
+  const autre = $('bloc-autre');
+  autre.hidden = !['meteo', 'menu', 'reglages', 'reveil', 'jeu', 'autre'].includes(etat.ecran);
+  autre.textContent = etat.ecran === 'meteo' ? 'La météo est affichée sur la carte : rien à régler ici.'
+                    : etat.ecran === 'reveil' ? 'Les réveils se règlent sur la carte, ou dans l\'onglet Réveils.'
+                    : etat.ecran === 'jeu' ? 'Le jeu se joue sur la carte, en la penchant.'
+                    : etat.ecran === 'autre' ? 'La carte montre un écran qui ne se pilote pas d\'ici.'
+                    : etat.ecran === 'reglages' ? 'La carte affiche ses réglages : ils se manipulent sur son écran. Ceux de cette page sont dans l\'onglet Réglages, en bas.'
+                    : 'Choisis une entrée ci-dessus.';
+
+  // L'onglet Réglages. Un réglage que l'on vient de toucher n'est pas écrasé par
+  // l'état relu : la carte n'a peut-être pas encore pris la commande.
+  // Le nom n'est recopié dans son champ que si on n'est pas en train de l'écrire.
+  if (document.activeElement !== $('nom-carte') && Date.now() - reglageEnMain > 1500) $('nom-carte').value = etat.carte;
+  $('nom-local').textContent = 'http://' + etat.carte + '.local';
+  if (Date.now() - reglageEnMain > 1500) {
+    remplir('luminosite', etat.luminosite);
+    $('sons').checked = etat.sons;
+    dessinerVeille(etat.veille);
+  }
+  $('reseau').textContent = etat.reseau || '—';
+  $('adresse').textContent = etat.adresse || '—';
+  $('version').textContent = etat.version || '—';
+  $('memoire').textContent = etat.memoire + ' Ko';
+  const minutes = Math.floor(etat.duree / 60);
+  $('duree').textContent = minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
+}
+
+// ------------------------------------------------------------------ les réveils
+const JOURS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+const NOMS_JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+let reveilsDessines = '';   // ce que l'onglet montre : il n'est refait que si les réveils changent
+
+// Envoie un réveil à la carte : « actif,heure,minute,jours,son ».
+function envoyerReveil(rang, r) {
+  reveilEnMain = Date.now();
+  etat.reveils[rang] = r;
+  commander('reveil', rang, [r.actif ? 1 : 0, r.heure, r.minute, r.jours, r.son].join(','));
+  reveilsDessines = '';
+  dessinerReveils();
+}
+
+// Les jours sont un nombre dont chaque bit est un jour (lundi = 1, mardi = 2, mercredi = 4...).
+function texteJours(jours) {
+  if (jours === 0) return 'Une seule fois';
+  if (jours === 127) return 'Tous les jours';
+  if (jours === 31) return 'Du lundi au vendredi';
+  return NOMS_JOURS.filter((nom, j) => jours & (1 << j)).join(', ');
+}
+
+function dessinerReveils() {
+  if (!etat || !etat.reveils) return;
+  // Une heure est en cours de saisie : on ne touche à rien, le sélecteur se refermerait.
+  if (document.activeElement && document.activeElement.type === 'time') return;
+  const cle = JSON.stringify(etat.reveils);
+  if (cle === reveilsDessines) return;
+  reveilsDessines = cle;
+
+  $('reveils').replaceChildren(...etat.reveils.map((r, rang) => {
+    const carte = element('div', 'carte reveil' + (r.actif ? '' : ' coupe'));
+
+    // L'heure, et l'interrupteur.
+    const haut = element('div', 'haut');
+    const heure = element('input');
+    heure.type = 'time';
+    heure.setAttribute('aria-label', 'Heure du réveil ' + (rang + 1));
+    heure.value = String(r.heure).padStart(2, '0') + ':' + String(r.minute).padStart(2, '0');
+    // L'heure n'est envoyée qu'à la FERMETURE du sélecteur (« blur » : le champ perd la main).
+    // Sur téléphone, « change » arrive à chaque cran de la roulette : y redessiner la page
+    // refermait le sélecteur sous le doigt.
+    heure.onblur = () => {
+      const [h, m] = heure.value.split(':').map(Number);
+      if (Number.isInteger(h) && Number.isInteger(m) && (h !== r.heure || m !== r.minute)) {
+        envoyerReveil(rang, { ...r, heure: h, minute: m, actif: true });
+      }
+    };
+    const coche = element('input');
+    coche.type = 'checkbox';
+    coche.checked = r.actif;
+    coche.onchange = () => envoyerReveil(rang, { ...r, actif: coche.checked });
+    coche.setAttribute('aria-label', 'Réveil ' + (rang + 1) + ' activé');
+    haut.append(heure, coche);
+
+    // Les jours : sept pastilles. Aucune d'allumée = le réveil sonne une seule fois.
+    const jours = element('div', 'jours');
+    JOURS.forEach((lettre, j) => {
+      const p = pastille(lettre, (r.jours & (1 << j)) !== 0, () => envoyerReveil(rang, { ...r, jours: r.jours ^ (1 << j) }));
+      p.setAttribute('aria-label', NOMS_JOURS[j]);
+      jours.append(p);
+    });
+
+    // Le son.
+    const son = element('div', 'segments');
+    son.append(...segments(['Radio', 'Mélodie'], r.son === 0 ? 0 : 1, (s) => envoyerReveil(rang, { ...r, son: s })));
+
+    carte.append(haut, element('p', '', texteJours(r.jours)), jours, son);
+    return carte;
+  }));
+}
+
+function message(texte, sorte) {
+  $('message').textContent = texte;
+  $('message').className = 'message ' + (sorte || '');
+}
+
+// Le nom est coupé à la taille permise, comptée en octets (un « é » en prend deux).
+function couper(texte, octets) {
+  const codeur = new TextEncoder();
+  let resultat = texte.replace(/[\t\r\n]+/g, ' ').trim();
+  while (codeur.encode(resultat).length > octets) resultat = resultat.slice(0, -1);
+  return resultat;
+}
+
+// Redessine la liste des stations retenues.
+function dessiner() {
+  const boite = $('stations');
+  boite.replaceChildren();
+  if (stations.length === 0) boite.append(element('p', 'vide', 'Aucune station : la carte reprendra ses cinq stations d\'origine.'));
+
+  stations.forEach((station, rang) => {
+    const ligne = element('div', 'ligne');
+    const texte = element('div', 'texte');
+    texte.append(element('div', 'nom', station.nom), element('div', 'detail', station.adresse.replace(/^https?:\/\//, '')));
+
+    const monter = boutonPicto('monter', 'Monter ' + station.nom, () => deplacer(rang, -1));
+    monter.disabled = rang === 0;
+
+    const descendre = boutonPicto('descendre', 'Descendre ' + station.nom, () => deplacer(rang, 1));
+    descendre.disabled = rang === stations.length - 1;
+
+    const retirer = boutonPicto('retirer', 'Retirer ' + station.nom, () => { stations.splice(rang, 1); change(); });
+
+    ligne.append(texte, monter, descendre, retirer);
+    boite.append(ligne);
+  });
+
+  $('limite').textContent = stations.length + ' sur ' + MAXIMUM + ' au plus';
+  $('enregistrer').disabled = !modifie;
+}
+
+function change() {
+  modifie = true;
+  message('Liste modifiée : pense à enregistrer.', '');
+  dessiner();
+}
+
+function deplacer(rang, pas) {
+  const [station] = stations.splice(rang, 1);
+  stations.splice(rang + pas, 0, station);
+  change();
+}
+
+// Prend la liste rendue par la carte.
+function recevoir(donnees) {
+  retenues = donnees.stations.map((s) => ({ nom: s.nom, adresse: s.adresse }));
+  stations = retenues.map((s) => ({ ...s }));
+  modifie = false;
+  dessiner();
+}
+
+async function lire() {
+  try {
+    recevoir(await (await fetch('/api/stations', { cache: 'no-store' })).json());
+  } catch (erreur) {
+    $('stations').replaceChildren(element('p', 'vide', 'La carte ne répond pas.'));
+  }
+}
+
+// Envoie la liste à la carte : une station par ligne, nom et adresse séparés par une tabulation.
+async function enregistrer() {
+  $('enregistrer').disabled = true;
+  message('Enregistrement…', '');
+  try {
+    const corps = stations.map((s) => s.nom + '\t' + s.adresse).join('\n');
+    const reponse = await fetch('/api/stations', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: corps });
+    if (!reponse.ok) throw new Error('refus');
+    recevoir(await reponse.json());
+    message('Enregistré : la carte a ' + stations.length + ' station' + (stations.length > 1 ? 's' : '') + '.', 'ok');
+    suivre();
+  } catch (erreur) {
+    message('La carte n\'a pas enregistré la liste.', 'erreur');
+    $('enregistrer').disabled = false;
+  }
+}
+
+// Interroge l'annuaire, un serveur après l'autre jusqu'à une réponse.
+async function annuaire(requete) {
+  for (const serveur of ANNUAIRES) {
+    try {
+      const reponse = await fetch('https://' + serveur + '/json/stations/search?' + requete);
+      if (reponse.ok) return await reponse.json();
+    } catch (erreur) { /* serveur muet : au suivant */ }
+  }
+  throw new Error('annuaire injoignable');
+}
+
+// Remplit la liste des stations à ajouter : d'après le nom tapé s'il y en a un,
+// sinon d'après le genre choisi.
+async function proposer() {
+  const nom = $('nom').value.trim();
+  $('genres').replaceChildren(...GENRES.map(([titre, cle]) =>
+    pastille(titre, cle === genre && nom === '', () => { genre = cle; $('nom').value = ''; proposer(); })));
+
+  const boite = $('resultats');
+  boite.replaceChildren(element('p', 'vide', 'Recherche…'));
+
+  // Les plus écoutées d'abord ; les stations en panne sont écartées par l'annuaire.
+  const requete = new URLSearchParams({ hidebroken: 'true', order: 'clickcount', reverse: 'true', limit: '80' });
+  if (nom) requete.set('name', nom); else if (genre) requete.set('tag', genre);
+  if ($('france').checked) requete.set('countrycode', 'FR');
+
+  let trouvees;
+  try {
+    trouvees = await annuaire(requete.toString());
+  } catch (erreur) {
+    boite.replaceChildren(element('p', 'vide', 'L\'annuaire ne répond pas. Le téléphone a-t-il Internet ?'));
+    return;
+  }
+
+  // Ne garder que ce que la carte sait lire : MP3 ou AAC, en flux direct (pas de HLS).
+  const lisibles = trouvees.filter((s) => s.hls === 0 && ['MP3', 'AAC', 'AAC+'].includes(s.codec) &&
+    /^https?:\/\//.test(s.url_resolved || '') && s.url_resolved.length <= ADRESSE_MAXIMUM);
+
+  // L'annuaire contient des doublons (la même station inscrite plusieurs fois) : un seul par adresse.
+  const vues = new Set();
+  const uniques = lisibles.filter((s) => !vues.has(s.url_resolved) && vues.add(s.url_resolved)).slice(0, 40);
+
+  boite.replaceChildren();
+  if (uniques.length === 0) boite.append(element('p', 'vide', 'Aucune station lisible par la carte ici.'));
+
+  for (const station of uniques) {
+    const ligne = element('div', 'ligne');
+    const texte = element('div', 'texte');
+    const detail = station.codec + (station.bitrate ? ' · ' + station.bitrate + ' kb/s' : '');
+    texte.append(element('div', 'nom', station.name.trim()), element('div', 'detail', detail));
+
+    const dejaLa = stations.some((s) => s.adresse === station.url_resolved);
+    const ajouter = element('button', 'ajout', dejaLa ? 'Ajoutée' : 'Ajouter');
+    ajouter.disabled = dejaLa;
+    ajouter.setAttribute('aria-label', 'Ajouter ' + station.name.trim());
+    ajouter.onclick = () => {
+      if (stations.length >= MAXIMUM) { message('La liste est pleine : retire d\'abord une station.', 'erreur'); return; }
+      stations.push({ nom: couper(station.name, NOM_MAXIMUM), adresse: station.url_resolved });
+      ajouter.disabled = true;
+      ajouter.textContent = 'Ajoutée';
+      change();
+    };
+
+    ligne.append(texte, ajouter);
+    boite.append(ligne);
+  }
+}
+
+// ------------------------------------------------------------------ les réglages
+// Les boutons du délai de veille. Ils ne sont refaits que si le délai change.
+function dessinerVeille(minutes) {
+  if (minutes === veilleDessinee) return;
+  veilleDessinee = minutes;
+  $('veille-valeur').textContent = minutes === 0 ? 'jamais' : 'après ' + minutes + ' min';
+  $('veille').replaceChildren(...segments(VEILLES.map((v) => v === 0 ? 'Jamais' : String(v)), VEILLES.indexOf(minutes), (rang) => {
+    reglageEnMain = Date.now();
+    commander('veille', VEILLES[rang]);
+    dessinerVeille(VEILLES[rang]);
+  }));
+}
+
+function messageReglages(texte) {
+  $('message-reglages').textContent = texte;
+}
+
+// « oninput » : pendant que le doigt glisse ; « onchange » : quand il se lève. La commande
+// ne part qu'à ce moment-là, pour ne pas en envoyer vingt à la carte.
+$('volume').oninput = () => { volumeEnMain = Date.now(); remplir('volume'); };
+$('volume').onchange = () => { volumeEnMain = Date.now(); commander('volume', $('volume').value); };
+$('luminosite').oninput = () => { reglageEnMain = Date.now(); remplir('luminosite'); };
+$('luminosite').onchange = () => { reglageEnMain = Date.now(); commander('luminosite', $('luminosite').value); };
+$('sons').onchange = () => { reglageEnMain = Date.now(); commander('sons', $('sons').checked ? 1 : 0); };
+// Le nom : la carte n'accepte que des minuscules sans accent, des chiffres et des tirets
+// (c'est une adresse). On le met en forme ici, pour montrer ce qui sera retenu.
+$('renommer').onsubmit = (evenement) => {
+  evenement.preventDefault();
+  const nom = $('nom-carte').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
+  if (!nom) { messageReglages('Ce nom ne contient aucune lettre ni chiffre.'); return; }
+  reglageEnMain = Date.now();
+  $('nom-carte').value = nom;
+  $('nom-carte').blur();
+  commander('nom', 0, nom);
+  messageReglages('La carte s\'appelle maintenant « ' + nom + ' ». Son adresse : http://' + nom + '.local');
+};
+$('redemarrer').onclick = () => {
+  if (confirm('Redémarrer la carte ?')) { commander('redemarrer'); messageReglages('La carte redémarre : elle revient dans quelques secondes.'); }
+};
+$('autre-reseau').onclick = () => {
+  if (confirm('Changer de réseau ? La carte quitte ce Wi-Fi : cette page ne sera plus joignable pendant ce temps.')) {
+    commander('reseau');
+    messageReglages('La carte affiche un code QR pour rejoindre son propre Wi-Fi.');
+  }
+};
+$('oublier').onclick = () => {
+  if (confirm('Oublier ce réseau ? Cette page ne sera plus joignable tant que la carte n\'aura pas retrouvé un Wi-Fi.')) {
+    commander('oublier');
+    messageReglages('Réseau oublié : la carte affiche un code QR pour rejoindre son propre Wi-Fi.');
+  }
+};
+
+// ------------------------------------------------------------------ le démarrage
+// Safari (iPhone) ne tient pas compte de l'interdiction de zoom écrite dans l'en-tête :
+// on refuse donc le geste d'écartement des doigts quand il commence.
+for (const geste of ['gesturestart', 'gesturechange']) document.addEventListener(geste, (evenement) => evenement.preventDefault());
+for (const onglet of document.querySelectorAll('nav button')) onglet.onclick = () => montrer(onglet.dataset.page);
+for (const touche of document.querySelectorAll('[data-commande]')) touche.onclick = () => commander(touche.dataset.commande);
+$('cadran-avant').onclick = () => commander('cadran', (etat.cadran + CADRANS.length - 1) % CADRANS.length);
+$('cadran-apres').onclick = () => commander('cadran', (etat.cadran + 1) % CADRANS.length);
+$('enregistrer').onclick = enregistrer;
+$('formulaire').onsubmit = (evenement) => { evenement.preventDefault(); proposer(); };
+$('france').onchange = proposer;
+// Quitter la page avec des changements non enregistrés : le navigateur demande confirmation.
+window.addEventListener('beforeunload', (evenement) => { if (modifie) evenement.preventDefault(); });
+
+// La liste de la carte d'abord (la télécommande en a besoin), puis l'état, relu toutes
+// les deux secondes, et les stations à proposer.
+lire().then(() => { surveiller(); proposer(); });
+</script>
+</body>
+</html>

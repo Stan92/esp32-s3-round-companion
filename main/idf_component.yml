@@ -1,0 +1,16 @@
+## Les composants externes du projet (≈ les paquets NuGet).
+## Ils sont téléchargés dans "managed_components/" à la première compilation ;
+## les versions exactes retenues sont notées dans "dependencies.lock".
+dependencies:
+  idf:
+    version: '>=6.0'
+  # La bibliothèque graphique : textes, formes, code QR.
+  lvgl/lvgl: '^9.2'
+  # Le lien entre LVGL et l'écran : la tâche qui dessine, le verrou, l'envoi des images.
+  espressif/esp_lvgl_port: '^2.4'
+  # Le pilote de la puce de l'écran (ST77916).
+  espressif/esp_lcd_st77916: '^2.0'
+  # Les décodeurs audio d'Espressif (MP3, AAC) : pour la radio.
+  espressif/esp_audio_codec: '^2.7'
+  # mDNS : la carte répond à son nom sur le réseau local (« rond-9cf8.local »).
+  espressif/mdns: '^1.8'
