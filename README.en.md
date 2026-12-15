@@ -6,6 +6,14 @@ A small connected desk clock on an **ESP32-S3** board with a round touchscreen: 
 
 <p align="center"><img src="images/carte.jpg" width="420" alt="The board running the Chronographe watch face"></p>
 
+The board in about a minute (the screens were captured on the board; the music was composed for the video):
+
+<div align="center">
+
+https://github.com/user-attachments/assets/876078c0-c841-4408-9e44-c7a42589e5c9
+
+</div>
+
 The firmware is written in C++ with ESP-IDF and LVGL. The code comments and the on-screen texts are in French.
 
 <table>

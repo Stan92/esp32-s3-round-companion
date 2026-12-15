@@ -6,6 +6,14 @@ Une petite montre de bureau connectée, sur une carte **ESP32-S3** à écran tac
 
 <p align="center"><img src="images/carte.jpg" width="420" alt="La carte en fonctionnement, avec le cadran Chronographe"></p>
 
+La carte en une minute (les écrans ont été relevés sur la carte ; la musique a été composée pour la vidéo) :
+
+<div align="center">
+
+https://github.com/user-attachments/assets/9994a165-9053-4fcd-9427-39ceb1d60253
+
+</div>
+
 Le programme est écrit en C++ avec ESP-IDF et LVGL, et entièrement commenté en français.
 
 <table>
