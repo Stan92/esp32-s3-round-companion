@@ -1985,8 +1985,9 @@ namespace {
         const bool home = view != View::None && wifiLink.IsConnected();
         for (const RemoteCommand& command : pending)
         {
-            // Un réveil sonne : l'application ne peut que l'arrêter ou le repousser.
-            if (ringing)
+            // Un réveil sonne : l'application ne peut que l'arrêter ou le repousser, ou
+            // changer l'heure d'un réveil (ce qui ne touche pas à la sonnerie en cours).
+            if (ringing && command.name != "reveil")
             {
                 if (command.name == "reveil_arreter")
                 {
@@ -2068,6 +2069,25 @@ namespace {
             {
                 restartAt = now + 800;
             }
+            else if (name == "reveil")
+            {
+                // Placé avant le test "home" : un réveil se règle quoi que montre l'écran,
+                // y compris dans l'instant qui suit une sonnerie ou un démarrage.
+                // Le texte : « actif,heure,minute,jours,son », cinq nombres.
+                int enabled = 0, hour = 0, minute = 0, days = 0, sound = 0;
+                if (command.value >= 0 && command.value < alarm::kAlarmCount &&
+                    sscanf(command.text.c_str(), "%d,%d,%d,%d,%d", &enabled, &hour, &minute, &days, &sound) == 5 &&
+                    hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && days >= 0 && days <= 127)
+                {
+                    alarms.Set(command.value, {enabled != 0, static_cast<uint8_t>(hour), static_cast<uint8_t>(minute),
+                                               static_cast<uint8_t>(days),
+                                               sound == 0 ? alarm::Sound::Radio : alarm::Sound::Melody});
+                    if (view == View::Alarm && alarmPage == AlarmPage::List)
+                    {
+                        ShowAlarm();   // l'écran montre peut-être ce réveil
+                    }
+                }
+            }
             else if (!home)
             {
                 // L'écran montre autre chose (le Wi-Fi, une question) : on n'y touche pas.
@@ -2090,23 +2110,6 @@ namespace {
                 {
                     menuIndex = command.value;
                     OpenMenuItem(now);
-                }
-            }
-            else if (name == "reveil")
-            {
-                // Le texte : « actif,heure,minute,jours,son », cinq nombres.
-                int enabled = 0, hour = 0, minute = 0, days = 0, sound = 0;
-                if (command.value >= 0 && command.value < alarm::kAlarmCount &&
-                    sscanf(command.text.c_str(), "%d,%d,%d,%d,%d", &enabled, &hour, &minute, &days, &sound) == 5 &&
-                    hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && days >= 0 && days <= 127)
-                {
-                    alarms.Set(command.value, {enabled != 0, static_cast<uint8_t>(hour), static_cast<uint8_t>(minute),
-                                               static_cast<uint8_t>(days),
-                                               sound == 0 ? alarm::Sound::Radio : alarm::Sound::Melody});
-                    if (view == View::Alarm && alarmPage == AlarmPage::List)
-                    {
-                        ShowAlarm();   // l'écran montre peut-être ce réveil
-                    }
                 }
             }
             else if (name == "cadran")
