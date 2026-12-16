@@ -164,6 +164,16 @@ The flash holds 16 MB and `factory` starts at 64 KB, so the partition can grow t
 | `components/weather` | location and weather |
 | `components/wifi`, `components/web` | connection, web server and web pages |
 
+## Tests
+
+The logic that does not touch the hardware is tested on a PC, without the board: alarm rules, station list, weather response parsing, clock chip format, web page text handling, Wi-Fi portal answers. All you need is `g++` (Linux, macOS, or WSL on Windows):
+
+```
+bash host_test/run.sh
+```
+
+Each component concerned has a `host_test` folder. These folders are not part of the firmware. The display, sound and Wi-Fi are tested on the board.
+
 ## Limitations
 
 - Wi-Fi works on 2.4 GHz only.

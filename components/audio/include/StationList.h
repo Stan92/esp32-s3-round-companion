@@ -21,17 +21,9 @@
 #include <string>
 #include <vector>
 
+#include "StationText.h"   // ce qu'est une station
+
 namespace rond::audio {
-
-    struct Station
-    {
-        std::string name;   // « France Inter »
-        std::string url;    // l'adresse du flux, en http:// ou https://
-    };
-
-    inline constexpr size_t kMaxStations = 12;      // au-delà, on se perd sur un petit écran
-    inline constexpr size_t kMaxStationName = 40;   // en octets
-    inline constexpr size_t kMaxStationUrl = 240;
 
     class StationList
     {

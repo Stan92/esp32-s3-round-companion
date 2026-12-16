@@ -12,7 +12,7 @@
 # =============================================================================
 
 idf_component_register(
-    SRCS "HttpClient.cpp" "WeatherService.cpp"
+    SRCS "HttpClient.cpp" "WeatherService.cpp" "ForecastParser.cpp"
     INCLUDE_DIRS "include"
     PRIV_REQUIRES esp_http_client mbedtls nvs_flash esp_timer
 )

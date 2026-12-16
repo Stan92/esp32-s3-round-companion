@@ -9,10 +9,10 @@
 // Toutes ces fonctions s'exécutent dans la tâche du serveur.
 // ============================================================================
 #include "WebServer.h"
+#include "WebText.h"     // écrire du JSON, lire un formulaire
 
 #include <atomic>
-#include <cctype>    // isxdigit
-#include <cstdlib>   // strtol
+#include <cstdlib>   // atoi
 
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -38,34 +38,6 @@ namespace rond::web {
         void NoCache(httpd_req_t* request)
         {
             httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-        }
-
-        // Écrit un texte entre guillemets dans du JSON. Les guillemets, les barres
-        // obliques inverses et les caractères de commande sont protégés ; le reste
-        // (lettres accentuées en UTF-8 comprises) passe tel quel. Un nom de réseau
-        // peut contenir n'importe quoi : sans cette précaution, il casserait la réponse.
-        std::string JsonText(const std::string& text)
-        {
-            std::string out = "\"";
-            for (const char c : text)
-            {
-                if (c == '"' || c == '\\')
-                {
-                    out += '\\';
-                    out += c;
-                }
-                else if (static_cast<unsigned char>(c) < 0x20)
-                {
-                    out += ' ';
-                }
-                else
-                {
-                    out += c;
-                }
-            }
-
-            out += '"';
-            return out;
         }
 
         esp_err_t SendJson(httpd_req_t* request, const std::string& json)
@@ -117,26 +89,7 @@ namespace rond::web {
                 return false;
             }
 
-            value.clear();
-            for (size_t i = 0; raw[i] != '\0'; i++)
-            {
-                const auto hex = [](char c) { return isxdigit(static_cast<unsigned char>(c)) != 0; };
-                if (raw[i] == '+')
-                {
-                    value += ' ';
-                }
-                else if (raw[i] == '%' && hex(raw[i + 1]) && hex(raw[i + 2]))
-                {
-                    const char code[3] = {raw[i + 1], raw[i + 2], '\0'};
-                    value += static_cast<char>(strtol(code, nullptr, 16));
-                    i += 2;
-                }
-                else
-                {
-                    value += raw[i];
-                }
-            }
-
+            value = DecodeForm(raw);
             return true;
         }
 

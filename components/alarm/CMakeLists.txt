@@ -8,7 +8,7 @@
 # =============================================================================
 
 idf_component_register(
-    SRCS "Alarm.cpp"
+    SRCS "Alarm.cpp" "AlarmRules.cpp"
     INCLUDE_DIRS "include"
     PRIV_REQUIRES nvs_flash
 )

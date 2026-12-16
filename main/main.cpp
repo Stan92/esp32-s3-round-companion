@@ -44,6 +44,7 @@
 #include "StationList.h"
 #include "WeatherService.h"
 #include "WebServer.h"
+#include "WebText.h"
 #include "WifiService.h"
 
 #include "driver/gpio.h"
@@ -376,27 +377,6 @@ namespace {
         return name;
     }
 
-    // Un nom de carte acceptable : 1 à 24 minuscules sans accent, chiffres ou tirets,
-    // sans tiret au début ni à la fin. Ce sont les règles d'un nom de machine sur un
-    // réseau, car le nom sert aussi d'adresse (« nom.local »).
-    bool IsValidBoardName(const std::string& name)
-    {
-        if (name.empty() || name.size() > 24 || name.front() == '-' || name.back() == '-')
-        {
-            return false;
-        }
-
-        for (const char c : name)
-        {
-            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     // Le nom de la carte : celui qu'on lui a donné, sinon celui fabriqué d'après son identifiant.
     std::string LoadBoardName()
     {
@@ -406,7 +386,7 @@ namespace {
         {
             char saved[32] = {};
             size_t size = sizeof(saved);
-            if (nvs_get_str(handle, kNameKey, saved, &size) == ESP_OK && IsValidBoardName(saved))
+            if (nvs_get_str(handle, kNameKey, saved, &size) == ESP_OK && web::IsValidBoardName(saved))
             {
                 name = saved;
             }
@@ -437,7 +417,7 @@ namespace {
     // suite comme adresse. Le réseau que la carte crée le portera à sa prochaine création.
     void RenameBoard(const std::string& name)
     {
-        if (!IsValidBoardName(name))
+        if (!web::IsValidBoardName(name))
         {
             ESP_LOGW(TAG, "Nom de carte refuse");
             return;

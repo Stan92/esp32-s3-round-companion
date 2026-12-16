@@ -164,6 +164,16 @@ La flash fait 16 Mo et `factory` commence à 64 Ko : la partition peut aller jus
 | `components/weather` | la position et la météo |
 | `components/wifi`, `components/web` | la connexion, le serveur et les pages web |
 
+## Tests
+
+Les calculs qui ne touchent pas au matériel sont essayés sur PC, sans la carte : règles des réveils, liste des stations, lecture des réponses météo, format de la puce d'horloge, textes des pages web, réponses du portail Wi-Fi. Il faut seulement `g++` (Linux, macOS, ou WSL sous Windows) :
+
+```
+bash host_test/run.sh
+```
+
+Chaque composant concerné a un dossier `host_test`. Ces dossiers n'entrent pas dans le programme de la carte. L'écran, le son et le Wi-Fi s'essaient sur la carte.
+
 ## Limites
 
 - Le Wi-Fi fonctionne en 2,4 GHz seulement.

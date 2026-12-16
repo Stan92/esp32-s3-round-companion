@@ -13,7 +13,7 @@
 // C'est le mécanisme des réseaux Wi-Fi d'hôtel (« portail captif »).
 //
 // Cette fonction fabrique la réponse à partir de la question, sur place. Elle ne
-// touche à aucun matériel : elle s'essaie sur PC .
+// touche à aucun matériel : elle s'essaie sur PC (host_test/DnsAnswerTest.cpp).
 //
 // Format d'un paquet (les nombres de 16 bits ont l'octet de poids fort en premier) :
 //

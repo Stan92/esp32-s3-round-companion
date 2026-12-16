@@ -16,6 +16,7 @@
 #include <cstdlib>
 
 #include "Board.h"
+#include "ChipTime.h"   // le format de la puce d'horloge
 
 #include "driver/i2c_master.h"
 #include "esp_log.h"
@@ -28,7 +29,6 @@ namespace rond::timekeeping {
         const char* TAG = "heure";
 
         constexpr uint8_t kSecondsRegister = 0x04;
-        constexpr uint8_t kStoppedFlag = 0x80;   // le témoin « j'ai perdu l'alimentation »
 
         // Le fuseau de la France, écrit à la manière POSIX : heure d'hiver CET
         // (UTC+1), heure d'été CEST, du dernier dimanche de mars (M3.5.0) au
@@ -49,10 +49,6 @@ namespace rond::timekeeping {
         {
             synced.store(true);
         }
-
-        // Conversions entre un nombre ordinaire et sa forme BCD.
-        int FromBcd(uint8_t value) { return (value >> 4) * 10 + (value & 0x0F); }
-        uint8_t ToBcd(int value) { return static_cast<uint8_t>(((value / 10) << 4) | (value % 10)); }
     }
 
     bool Clock::Init()
@@ -175,19 +171,11 @@ namespace rond::timekeeping {
             return false;
         }
 
-        if ((data[0] & kStoppedFlag) != 0)
+        std::tm fields = {};
+        if (!DecodeChipTime(data, fields))
         {
             return false;   // la puce a perdu son alimentation : heure sans valeur
         }
-
-        // "& 0x7F" et consorts : on ne garde que les bits utiles de chaque registre.
-        std::tm fields = {};
-        fields.tm_sec = FromBcd(data[0] & 0x7F);
-        fields.tm_min = FromBcd(data[1] & 0x7F);
-        fields.tm_hour = FromBcd(data[2] & 0x3F);
-        fields.tm_mday = FromBcd(data[3] & 0x3F);
-        fields.tm_mon = FromBcd(data[5] & 0x1F) - 1;   // tm compte les mois à partir de 0
-        fields.tm_year = FromBcd(data[6]) + 100;       // tm compte les années à partir de 1900
 
         // mktime convertit ces champs en secondes depuis 1970, selon le fuseau en
         // vigueur. Il n'est pas encore réglé (voir Init) : c'est donc de l'UTC.
@@ -200,18 +188,9 @@ namespace rond::timekeeping {
         std::tm fields = {};
         gmtime_r(&utc, &fields);   // découpe en champs, sans fuseau : de l'UTC
 
-        // Le numéro du premier registre, puis les sept valeurs. Écrire les secondes
-        // sans le témoin (bit de gauche à 0) le remet à zéro : l'heure est valable.
-        const uint8_t message[8] = {
-            kSecondsRegister,
-            ToBcd(fields.tm_sec),
-            ToBcd(fields.tm_min),
-            ToBcd(fields.tm_hour),
-            ToBcd(fields.tm_mday),
-            static_cast<uint8_t>(fields.tm_wday),
-            ToBcd(fields.tm_mon + 1),
-            ToBcd(fields.tm_year % 100),
-        };
+        // Le numéro du premier registre, puis les sept valeurs.
+        uint8_t message[1 + kChipBytes] = {kSecondsRegister};
+        EncodeChipTime(fields, message + 1);
         const esp_err_t error =
             i2c_master_transmit(static_cast<i2c_master_dev_handle_t>(device_), message, sizeof(message), 100);
         if (error != ESP_OK)

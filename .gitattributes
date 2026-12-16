@@ -1,0 +1,3 @@
+# Les scripts Bash gardent des fins de ligne Unix, même dans une copie faite sous
+# Windows : sinon Bash ne sait pas les lire.
+*.sh text eol=lf

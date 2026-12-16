@@ -17,7 +17,7 @@
 # =============================================================================
 
 idf_component_register(
-    SRCS "Speaker.cpp" "RadioPlayer.cpp" "StationList.cpp" "Melody.cpp"
+    SRCS "Speaker.cpp" "RadioPlayer.cpp" "StationList.cpp" "StationText.cpp" "Melody.cpp"
     INCLUDE_DIRS "include"
     REQUIRES board
     PRIV_REQUIRES esp_driver_i2s esp_http_client mbedtls esp_timer nvs_flash espressif__esp_audio_codec
