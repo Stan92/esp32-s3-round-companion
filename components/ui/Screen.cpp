@@ -26,7 +26,9 @@
 #include <cstdio>
 #include <ctime>
 
+#include "esp_heap_caps.h"                    // choisir dans quelle mémoire on réserve
 #include "lvgl.h"
+#include "src/draw/lv_draw_buf_private.h"   // LVGL : qui réserve la place des dessins
 
 namespace rond::ui {
 
@@ -107,6 +109,17 @@ namespace rond::ui {
             return disc;
         }
 
+        // Réserve la place du dessin d'un caractère. LVGL garde les caractères déjà
+        // dessinés (jusqu'à 128 par taille de police) pour ne pas les refaire. Chacun
+        // est petit, et les petites réservations vont d'ordinaire dans la mémoire
+        // rapide, qu'ils finissaient par remplir. On les met dans la PSRAM, la grande
+        // mémoire ; "prefer" : si elle manque, on prend ce qu'il y a.
+        // Rien à écrire pour la libération : free() reconnaît les deux mémoires.
+        void* AllocateGlyph(size_t bytes, lv_color_format_t)
+        {
+            return heap_caps_malloc_prefer(bytes + LV_DRAW_BUF_ALIGN - 1, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+        }
+
         // Vide l'écran et rend son objet racine, fond peint.
         lv_obj_t* ClearScreen()
         {
@@ -130,6 +143,9 @@ namespace rond::ui {
         {
             return;
         }
+
+        // Avant de créer les polices : leurs caractères iront dans la grande mémoire.
+        lv_draw_buf_get_font_handlers()->buf_malloc_cb = AllocateGlyph;
 
         // Une police = un fichier .ttf + une taille. LVGL dessine chaque caractère
         // à la demande et garde les plus récents en mémoire.
