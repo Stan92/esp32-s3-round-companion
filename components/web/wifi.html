@@ -13,6 +13,7 @@
     echec        elle n'a pas pu : pourquoi, et un bouton pour recommencer
     perdu        la page ne joint plus la carte : en général parce qu'elle a quitté son
                  propre réseau pour rejoindre celui de la maison, avant d'avoir pu le dire
+    seule        la carte continue sans Wi-Fi, avec l'heure que le téléphone lui a donnée
     inutile      la carte est déjà connectée : rien à faire ici
 
   Les adresses de la carte utilisées :
@@ -20,6 +21,7 @@
     /api/wifi      lue pour connaître l'état ; écrite pour donner le réseau à rejoindre
     /api/wifi/vu   écrite quand la réussite est affichée : la carte ferme alors son réseau
     /api/reseaux   les réseaux à portée de la carte
+    /api/commande  écrite pour se passer de Wi-Fi (commande « sans_wifi »)
 
   Tout est dans ce seul fichier (styles et programme) : la carte n'a pas d'Internet à
   offrir au téléphone, la page ne peut donc rien aller chercher ailleurs.
@@ -101,6 +103,8 @@
     <div class="carte" id="reseaux"></div>
     <button class="bouton discret" id="actualiser">Chercher à nouveau</button>
     <p>Seuls les réseaux en 2,4 GHz sont visibles : la carte ne connaît pas le 5 GHz.</p>
+    <button class="bouton discret" id="sans">Utiliser la carte sans Wi-Fi</button>
+    <p>Ton téléphone lui donnera l'heure. Elle n'aura ni météo ni radio.</p>
   </section>
 
   <!-- 2. Le mot de passe -->
@@ -149,6 +153,14 @@
     <button class="bouton" id="recommencer">Recommencer</button>
   </section>
 
+  <!-- La carte se passe de Wi-Fi. -->
+  <section id="seule" class="resultat" hidden>
+    <div class="rond vert"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1>La carte est à l'heure</h1>
+    <p>Elle ferme son réseau et montre son cadran. Les réveils et le jeu fonctionnent ; la météo et la radio attendront un réseau.</p>
+    <p>Pour lui en donner un plus tard : sur la carte, <b>Réglages</b>, puis <b>Autre réseau</b>.</p>
+  </section>
+
   <!-- La carte est déjà connectée : cette page n'a rien à proposer. -->
   <section id="inutile" class="resultat" hidden>
     <div class="rond vert"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
@@ -162,7 +174,7 @@
 // Petites aides
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
-const ETAPES = ["liste", "motdepasse", "attente", "reussi", "echec", "perdu", "inutile"];
+const ETAPES = ["liste", "motdepasse", "attente", "reussi", "echec", "perdu", "seule", "inutile"];
 
 // Montre une étape et cache les autres.
 function montrer(etape) {
@@ -250,6 +262,22 @@ async function chercher() {
   $("actualiser").disabled = false;
 }
 $("actualiser").onclick = chercher;
+
+// Se passer de Wi-Fi. La carte n'a pas Internet pour se mettre à l'heure : on lui donne
+// celle du téléphone, en secondes depuis le 1er janvier 1970 (la même partout dans le monde).
+$("sans").onclick = async () => {
+  $("sans").disabled = true;
+  try {
+    const secondes = Math.round(Date.now() / 1000);
+    const reponse = await demander("/api/commande", { method: "POST",
+      body: new URLSearchParams({ nom: "sans_wifi", valeur: 0, texte: secondes }) });
+    if (!reponse.ok) throw new Error();
+    montrer("seule");
+  } catch (erreur) {
+    message("La carte n'a pas répondu. Vérifie que ton téléphone est toujours sur son réseau, puis recommence.");
+  }
+  $("sans").disabled = false;
+};
 
 // ---------------------------------------------------------------------------
 // 2. Le mot de passe

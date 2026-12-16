@@ -70,6 +70,11 @@ namespace rond::wifi {
         // En cas de succès, le réseau est enregistré en mémoire permanente.
         WifiState Connect(const WifiCredentials& credentials, int timeoutMs = 20000);
 
+        // Essaie de rejoindre le réseau enregistré SANS attendre le résultat : il
+        // arrivera plus tard dans State(). La montre continue de vivre pendant ce temps.
+        // (≈ lancer une Task sans l'attendre.) false s'il n'y a pas de réseau enregistré.
+        bool StartConnectSaved();
+
         // Oublie le réseau enregistré et se déconnecte.
         void Forget();
 
@@ -141,6 +146,7 @@ namespace rond::wifi {
         static void OnWifiEvent(void* self, const char* base, int32_t id, void* data);
         static void OnIpEvent(void* self, const char* base, int32_t id, void* data);
 
+        bool Begin(const WifiCredentials& credentials);   // lance une connexion, sans l'attendre
         void Save(const WifiCredentials& credentials);
         bool Load(WifiCredentials& credentials) const;
     };

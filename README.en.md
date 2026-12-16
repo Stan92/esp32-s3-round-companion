@@ -127,6 +127,14 @@ After changing `sdkconfig.defaults`, delete `sdkconfig` before building again.
 
 With no known network, the board creates its own Wi-Fi and shows a QR code. A phone that scans it joins that network and opens a page where you pick your home Wi-Fi and type its password. The board connects, closes its own network, and remembers your choice.
 
+### Without Wi-Fi
+
+The watch, the alarms (with the melody) and the game work without a network; the weather, the radio and the web page wait for it to come back.
+
+- **The known network does not answer** (router off, board taken elsewhere): the board shows the time and tries again every minute.
+- **No network to give it**: on the phone page, choose "Utiliser la carte sans Wi-Fi" (use the board without Wi-Fi). The phone gives it the time. If it already knows the time, double-tapping the QR code is enough.
+- **Giving it a network later**: Réglages → Autre réseau.
+
 ### If the firmware no longer fits
 
 The watch faces and the menu are images stored inside the firmware: it takes about 4.5 MB, in an 8 MB partition. At the end of each build, `idf.py` prints the space left:
@@ -159,7 +167,7 @@ The flash holds 16 MB and `factory` starts at 64 KB, so the partition can grow t
 ## Limitations
 
 - Wi-Fi works on 2.4 GHz only.
-- If the board finds no known network at startup, it waits on its QR code and does not show the time.
+- When unplugged, the board forgets the time unless a battery is fitted to its RTC connector. If it then restarts without Wi-Fi, it asks the phone for the time through its QR code.
 - The weather relies on the location derived from your internet address, which may point to a nearby town.
 - The ESP32-S3's Bluetooth cannot carry music, so wireless headphones and speakers are not supported.
 

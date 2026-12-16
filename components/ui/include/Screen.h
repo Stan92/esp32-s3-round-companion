@@ -264,8 +264,9 @@ namespace rond::ui {
         // « − » (Button::Secondary) et « + » (Button::Primary), et une ligne de détail.
         void ShowAdjust(const std::string& title, const std::string& value, const std::string& detail = "");
 
+        //   hint : une troisième ligne, tout en bas (facultative).
         void ShowQr(const std::string& step, const std::string& title, const std::string& payload,
-                    const std::string& line1, const std::string& line2 = "");
+                    const std::string& line1, const std::string& line2 = "", const std::string& hint = "");
 
         // La fonction à prévenir quand un cadran est touché ou balayé du doigt.
         void SetGestureHandler(GestureHandler handler) { gestureHandler_ = handler; }

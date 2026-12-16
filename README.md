@@ -127,6 +127,14 @@ Après une modification de `sdkconfig.defaults`, supprimer `sdkconfig` avant de 
 
 Sans réseau connu, la carte crée son propre Wi-Fi et affiche un code QR. Le téléphone qui le scanne rejoint ce réseau et ouvre une page : on y choisit le Wi-Fi de la maison et on tape son mot de passe. La carte s'y connecte, ferme son réseau, et retient le choix.
 
+### Sans Wi-Fi
+
+La montre, les réveils (avec la mélodie) et le jeu fonctionnent sans réseau ; la météo, la radio et la page web attendent son retour.
+
+- **Le réseau connu ne répond pas** (box éteinte, carte emportée ailleurs) : la carte montre l'heure et le réessaie chaque minute.
+- **Aucun réseau à lui donner** : sur la page du téléphone, choisir « Utiliser la carte sans Wi-Fi ». Le téléphone lui donne l'heure. Si elle la connaît déjà, deux appuis sur le code QR suffisent.
+- **Lui donner un réseau plus tard** : Réglages → Autre réseau.
+
 ### Si le programme ne tient plus
 
 Les cadrans et le menu sont des images rangées dans le programme : il pèse environ 4,5 Mo, dans une partition de 8 Mo. À la fin de chaque compilation, `idf.py` écrit la place qui reste :
@@ -159,7 +167,7 @@ La flash fait 16 Mo et `factory` commence à 64 Ko : la partition peut aller jus
 ## Limites
 
 - Le Wi-Fi fonctionne en 2,4 GHz seulement.
-- Au démarrage, si elle ne trouve aucun réseau connu, la carte attend sur son code QR : elle ne montre pas l'heure.
+- Débranchée, la carte oublie l'heure, sauf avec une pile sur son connecteur RTC. Sans Wi-Fi au redémarrage, elle la redemande au téléphone par son code QR.
 - La météo se base sur la position déduite de l'adresse Internet, qui peut désigner une ville voisine.
 - Le Bluetooth de l'ESP32-S3 ne transporte pas la musique : pas de casque ni d'enceinte sans fil.
 

@@ -339,11 +339,12 @@ namespace rond::wifi {
     // -----------------------------------------------------------------------
     // Connexion
     // -----------------------------------------------------------------------
-    WifiState WifiService::Connect(const WifiCredentials& credentials, int timeoutMs)
+    // Lance la connexion et rend la main tout de suite. false si la puce refuse.
+    bool WifiService::Begin(const WifiCredentials& credentials)
     {
         if (!initialized_)
         {
-            return WifiState::Failed;
+            return false;
         }
 
         // Quitter proprement le réseau précédent, sans déclencher de reconnexion.
@@ -369,7 +370,7 @@ namespace rond::wifi {
         {
             ESP_LOGE(TAG, "Reglage du reseau refuse : %s", esp_err_to_name(error));
             state_.store(WifiState::Failed);
-            return WifiState::Failed;
+            return false;
         }
 
         ssid_ = credentials.ssid;
@@ -388,6 +389,16 @@ namespace rond::wifi {
             ESP_LOGE(TAG, "esp_wifi_connect : %s", esp_err_to_name(error));
             wantConnection_.store(false);
             state_.store(WifiState::Failed);
+            return false;
+        }
+
+        return true;
+    }
+
+    WifiState WifiService::Connect(const WifiCredentials& credentials, int timeoutMs)
+    {
+        if (!Begin(credentials))
+        {
             return WifiState::Failed;
         }
 
@@ -426,6 +437,13 @@ namespace rond::wifi {
         }
 
         return Connect(saved, timeoutMs);
+    }
+
+    bool WifiService::StartConnectSaved()
+    {
+        // Rien à enregistrer en cas de réussite : ce réseau l'est déjà.
+        WifiCredentials saved;
+        return Load(saved) && Begin(saved);
     }
 
     void WifiService::Forget()

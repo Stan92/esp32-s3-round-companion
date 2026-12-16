@@ -133,6 +133,22 @@ namespace rond::timekeeping {
                  saved ? "recopiee dans la puce d'horloge" : "puce d'horloge non mise a jour");
     }
 
+    bool Clock::Set(std::time_t utc)
+    {
+        // La puce d'horloge ne retient que deux chiffres pour l'année : 2099 au plus.
+        constexpr std::time_t kNewestValid = 4070908800;   // 1er janvier 2099
+        if (utc < kOldestValid || utc > kNewestValid)
+        {
+            return false;
+        }
+
+        const timeval now = {utc, 0};
+        settimeofday(&now, nullptr);
+        const bool saved = device_ != nullptr && WriteChip(utc);
+        ESP_LOGI(TAG, "Heure donnee par le telephone (%s)", saved ? "recopiee dans la puce d'horloge" : "puce d'horloge non mise a jour");
+        return true;
+    }
+
     bool Clock::HasTime() const
     {
         return std::time(nullptr) >= kOldestValid;

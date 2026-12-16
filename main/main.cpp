@@ -77,6 +77,9 @@ namespace {
     constexpr int kPortalCloseSeenMs = 4000;      // …ou de celui-ci, dès que la page a affiché la réussite
     constexpr int kRetrySavedMs = 120000;         // sans téléphone connecté, nouvel essai du réseau retenu
     constexpr int kRetryTimeoutMs = 8000;
+    constexpr int kOfflineRetryMs = 60000;        // montre sans Wi-Fi : un essai du réseau retenu chaque minute
+    constexpr int kWeatherStaleMs = 3600000;      // sans Internet depuis une heure : la météo ne vaut plus rien
+    constexpr int kAloneReplyMs = 1500;           // le temps que la page du téléphone reçoive sa réponse
     constexpr int kConnectedMs = 4000;            // durée de l'écran « Connecté » avant de montrer la montre
     constexpr int kMenuIdleMs = 20000;            // le menu, laissé sans y toucher, rend la place à la montre
     constexpr int kSettingsIdleMs = 30000;        // les réglages aussi
@@ -108,6 +111,7 @@ namespace {
     constexpr const char* kGameSenseKey = "maze_sense";    // le sens du capteur de mouvement, appris par le jeu
     constexpr const char* kBrightnessKey = "bright";       // la luminosité de l'écran
     constexpr const char* kSleepKey = "sleep_min";         // le délai avant la veille de l'écran, en minutes (0 = jamais)
+    constexpr const char* kAloneKey = "sans_wifi";         // la carte doit vivre sans Wi-Fi (1 = oui)
     constexpr const char* kBootSoundKey = "boot_snd";      // les deux notes du démarrage (0 = non)
 
     // --- Les briques ---------------------------------------------------------------
@@ -181,6 +185,10 @@ namespace {
     int64_t questionUntil = 0;                       // la question « Oublier ? » est à l'écran jusqu'à cet instant (0 = non)
     int64_t portalCloseAt = 0;                       // instant de fermeture du réseau de la carte (0 = pas prévu)
     int64_t lastRetry = 0;                           // dernier essai du réseau retenu
+    bool alone = false;                              // l'utilisateur a choisi de se passer de Wi-Fi (gardé en NVS)
+    int64_t aloneAt = 0;                             // la page a demandé « sans Wi-Fi » : instant où l'on s'exécute (0 = non)
+    int64_t lastOnline = 0;                          // dernier instant où la carte était connectée (0 = jamais)
+    bool weatherStale = false;                       // la météo connue est trop vieille pour être montrée
     int64_t buttonDownSince = 0;                     // début de l'appui en cours sur BOOT (0 = relâché)
     bool buttonHandled = false;                      // l'appui en cours a déjà produit son effet
     View view = View::None;                          // ce que l'écran montre
@@ -538,6 +546,12 @@ namespace {
         switch (static_cast<Setting>(settingsIndex))
         {
             case Setting::WebPage:
+                if (!wifiLink.IsConnected())
+                {
+                    screen.ShowMessage(ui::Icon::None, "Page web", "Elle a besoin du Wi-Fi.", position);
+                    break;
+                }
+
                 screen.ShowMessage(ui::Icon::None, "Page web", "Télécommande, stations et réglages sur ton téléphone.",
                                    position, "Afficher le code");
                 break;
@@ -557,6 +571,16 @@ namespace {
                     screen.ShowMessage(ui::Icon::None, "Wi-Fi coupé", "Ni météo ni radio. L'heure continue.", position,
                                        "Rallumer");
                 }
+                else if (!wifiLink.IsConnected() && wifiLink.Ssid().empty())
+                {
+                    screen.ShowMessage(ui::Icon::None, "Sans Wi-Fi", "Ni météo ni radio. L'heure continue.", position,
+                                       "Choisir un réseau");
+                }
+                else if (!wifiLink.IsConnected())
+                {
+                    screen.ShowMessage(ui::Icon::None, "Hors connexion", wifiLink.Ssid() + "\nJ'essaie chaque minute.", position,
+                                       "Essayer");
+                }
                 else
                 {
                     screen.ShowMessage(ui::Icon::None, "Wi-Fi", wifiLink.Ssid() + "\n" + wifiLink.IpAddress(), position,
@@ -570,6 +594,12 @@ namespace {
                 break;
 
             case Setting::Forget:
+                if (wifiLink.Ssid().empty())
+                {
+                    screen.ShowMessage(ui::Icon::None, "Oublier le réseau", "Je n'en retiens aucun.", position);
+                    break;
+                }
+
                 screen.ShowMessage(ui::Icon::None, "Oublier le réseau", wifiLink.Ssid(), position, "Oublier");
                 break;
         }
@@ -596,7 +626,7 @@ namespace {
             // WIFI:T:<protection>;S:<nom>;P:<mot de passe>;;
             screen.ShowQr("Étape 1 sur 2", "Rejoins mon Wi-Fi",
                           "WIFI:T:WPA;S:" + boardName + ";P:" + apPassword + ";;",
-                          boardName, "Clé : " + apPassword);
+                          boardName, "Clé : " + apPassword, timeKeeper.HasTime() ? "2 appuis : sans Wi-Fi" : "");
         }
         else
         {
@@ -664,6 +694,67 @@ namespace {
         ESP_LOGI(TAG, "Reseau de la carte ferme");
     }
 
+    // Retient (ou oublie) que la carte doit vivre sans Wi-Fi : au prochain démarrage,
+    // elle montrera l'heure au lieu de son code QR.
+    void SaveAlone(bool value)
+    {
+        if (alone == value)
+        {
+            return;   // rien à écrire : la mémoire permanente s'use un peu à chaque fois
+        }
+
+        alone = value;
+        nvs_handle_t handle = 0;
+        if (nvs_open(kNamespace, NVS_READWRITE, &handle) == ESP_OK)
+        {
+            nvs_set_u8(handle, kAloneKey, value ? 1 : 0);
+            nvs_commit(handle);
+            nvs_close(handle);
+        }
+    }
+
+    void LoadAlone()
+    {
+        nvs_handle_t handle = 0;
+        if (nvs_open(kNamespace, NVS_READONLY, &handle) == ESP_OK)
+        {
+            uint8_t value = 0;
+            alone = nvs_get_u8(handle, kAloneKey, &value) == ESP_OK && value != 0;
+            nvs_close(handle);
+        }
+    }
+
+    // Quitte le code QR : la carte ferme son réseau et montre l'heure. Si elle retient
+    // un réseau, elle continuera de l'essayer en arrière-plan (voir KeepTrying).
+    void GoAlone()
+    {
+        if (!timeKeeper.HasTime())
+        {
+            ShowBriefly(ui::Icon::None, "Il me manque l'heure", "Rejoins mon Wi-Fi : ton téléphone me la donnera.");
+            return;
+        }
+
+        ESP_LOGI(TAG, "La carte continue sans Wi-Fi");
+        SaveAlone(true);
+        StopPortal();
+        Publish("", wifiLink.Ssid(), "");
+        lastRetry = NowMs();
+        messageUntil = 0;
+        shownStep = 0;
+        view = View::None;   // la boucle principale montrera le cadran
+    }
+
+    // Hors connexion, sans code QR : un essai du réseau retenu chaque minute. L'essai
+    // se passe dans les tâches du Wi-Fi : l'aiguille des secondes ne s'arrête pas.
+    void KeepTrying(int64_t now)
+    {
+        if (now - lastRetry >= kOfflineRetryMs)
+        {
+            lastRetry = now;
+            wifiLink.StartConnectSaved();   // ne fait rien si aucun réseau n'est retenu
+        }
+    }
+
     // Le texte d'un échec, pour l'écran (titre) et pour la page (code).
     struct Failure
     {
@@ -689,6 +780,7 @@ namespace {
 
         if (state == wifi::WifiState::Connected)
         {
+            SaveAlone(false);
             Publish("connecte", request.ssid, wifiLink.IpAddress());
             ShowConnected();
             // Le réseau de la carte reste ouvert un moment : la page doit pouvoir
@@ -709,6 +801,7 @@ namespace {
     void ForgetNetwork()
     {
         wifiLink.Forget();
+        SaveAlone(false);
         forecast.ForgetLocation();   // un autre réseau, c'est peut-être un autre lieu
         wifiPaused = false;
         radioOn = false;             // plus de réseau : plus de radio
@@ -763,7 +856,13 @@ namespace {
                 return false;   // leurs boutons « − » et « + » sont traités dans HandleScreenButtons
 
             case Setting::Wifi:
-                if (!wifiPaused)
+                if (!wifiPaused && wifiLink.Ssid().empty())
+                {
+                    ChangeNetwork();   // aucun réseau retenu : la carte crée le sien pour en recevoir un
+                    return true;
+                }
+
+                if (!wifiPaused && wifiLink.IsConnected())
                 {
                     // Couper : la montre continue grâce à sa puce d'horloge.
                     ESP_LOGI(TAG, "Wi-Fi coupe");
@@ -789,9 +888,11 @@ namespace {
                 }
                 else
                 {
-                    // Le réseau ne répond pas : la carte crée le sien, comme au démarrage.
-                    StartPortal();
-                    ShowBriefly(ui::Icon::Error, "Connexion impossible", "Je crée mon propre Wi-Fi.");
+                    // Le réseau ne répond pas : la montre continue, et réessaiera seule.
+                    // Pour un autre réseau, il y a le réglage « Autre réseau ».
+                    lastRetry = NowMs();
+                    Publish("", wifiLink.Ssid(), "");
+                    ShowBriefly(ui::Icon::Error, "Connexion impossible", "Je réessaierai chaque minute.");
                 }
                 return true;
 
@@ -866,7 +967,7 @@ namespace {
         {
             // « Annuler », ou pas de réponse : retour aux réglages.
             questionUntil = 0;
-            if (wifiLink.IsConnected())
+            if (!portalActive.load())
             {
                 ShowSettings();
             }
@@ -1042,7 +1143,7 @@ namespace {
 
         shownWeatherVersion = version;
         weather::Weather now;
-        if (forecast.Get(now))
+        if (!weatherStale && forecast.Get(now))
         {
             screen.SetDialWeather(true, now.temperature, now.dayCount > 0 ? now.days[0].rainPercent : 0);
         }
@@ -1056,10 +1157,18 @@ namespace {
     void ShowWeatherPage(int64_t now)
     {
         weather::Weather current;
-        if (!forecast.Get(current))
+        if (weatherStale || !forecast.Get(current))
         {
-            // Pas encore de réponse (la carte vient de démarrer), ou pas d'Internet.
-            screen.ShowMessage(ui::Icon::None, "Météo", "Pas encore de réponse.", "Réessaie dans un instant");
+            // Pas d'Internet, ou pas encore de réponse (la carte vient de démarrer).
+            if (wifiLink.IsConnected())
+            {
+                screen.ShowMessage(ui::Icon::None, "Météo", "Pas encore de réponse.", "Réessaie dans un instant");
+            }
+            else
+            {
+                screen.ShowMessage(ui::Icon::None, "Météo", "Elle a besoin du Wi-Fi.");
+            }
+
             view = View::Soon;
             viewUntil = now + kSoonMs;
             return;
@@ -2069,6 +2178,16 @@ namespace {
             {
                 restartAt = now + 800;
             }
+            else if (name == "sans_wifi")
+            {
+                // La page du téléphone : « utiliser la carte sans Wi-Fi », avec l'heure du
+                // téléphone en secondes depuis 1970. Seulement par le réseau de la carte.
+                if (portalActive.load() && !wifiLink.IsConnected())
+                {
+                    timeKeeper.Set(static_cast<std::time_t>(strtoll(command.text.c_str(), nullptr, 10)));
+                    aloneAt = now + kAloneReplyMs;
+                }
+            }
             else if (name == "reveil")
             {
                 // Placé avant le test "home" : un réveil se règle quoi que montre l'écran,
@@ -2131,6 +2250,14 @@ namespace {
     // Ouvre l'écran de la radio depuis le menu : la lecture démarre.
     void ShowRadio()
     {
+        if (!radioOn && !wifiLink.IsConnected())
+        {
+            screen.ShowMessage(ui::Icon::None, "Radio", "Elle a besoin du Wi-Fi.");
+            view = View::Soon;   // ce message rend bientôt la place au menu
+            viewUntil = NowMs() + kSoonMs;
+            return;
+        }
+
         radioAction.store(kNoAction);   // un appui fait sur un autre écran ne compte pas
         lastRadioTap = 0;
         if (!radioOn)
@@ -2388,7 +2515,22 @@ namespace {
     {
         const int64_t now = NowMs();
         timeKeeper.Poll();   // recopie l'heure d'Internet dans la puce d'horloge, quand elle arrive
-        forecast.SetOnline(wifiLink.IsConnected());   // sans Internet, le service météo attend
+        const bool online = wifiLink.IsConnected();
+        forecast.SetOnline(online);   // sans Internet, le service météo attend
+
+        // Une météo d'il y a plus d'une heure n'est plus montrée : mieux vaut rien
+        // qu'un temps faux. Elle revient d'elle-même avec la connexion.
+        if (online)
+        {
+            lastOnline = now;
+        }
+
+        const bool stale = now - lastOnline >= kWeatherStaleMs;
+        if (stale != weatherStale)
+        {
+            weatherStale = stale;
+            shownWeatherVersion = -1;   // force SyncWeather à refaire les cadrans
+        }
 
         SyncStations();   // la liste des stations a-t-elle été changée depuis la page web ?
         HandleRemote(now);   // les commandes de l'application web
@@ -2467,29 +2609,36 @@ namespace {
             }
 
             const wifi::WifiState state = wifiLink.State();
-            if (state == shownState)
+            if (state != wifi::WifiState::Connected)
             {
-                if (state == wifi::WifiState::Connected)
+                if (shownState == wifi::WifiState::Connected)
                 {
-                    RunHome(now);
+                    // Le réseau vient de disparaître (box redémarrée…). WifiService insiste
+                    // quelques secondes ; KeepTrying prend le relais ensuite.
+                    ESP_LOGI(TAG, "Hors connexion");
+                    Publish("", wifiLink.Ssid(), "");
+                    lastRetry = now;
                 }
 
+                shownState = state;
+                KeepTrying(now);
+                RunHome(now);   // la montre et le menu continuent, sans Internet
                 return;
             }
 
-            if (state == wifi::WifiState::Connected)
+            if (shownState != wifi::WifiState::Connected)
             {
+                // Le réseau est là, ou il est revenu. On ne dérange pas ce qui est à l'écran.
+                shownState = wifi::WifiState::Connected;
+                SaveAlone(false);
                 Publish("", wifiLink.Ssid(), wifiLink.IpAddress());
-                ShowConnected();
-            }
-            else if (state == wifi::WifiState::Connecting)
-            {
-                // Le réseau a disparu (box redémarrée…) : WifiService réessaie tout seul.
-                screen.ShowMessage(ui::Icon::Busy, "Connexion perdue", "Je réessaie…");
-                view = View::None;
+                if (view == View::Settings)
+                {
+                    ShowSettings();   // il affiche peut-être l'état du Wi-Fi
+                }
             }
 
-            shownState = state;
+            RunHome(now);
             return;
         }
 
@@ -2509,6 +2658,23 @@ namespace {
                 ShowConnected();
             }
 
+            return;
+        }
+
+        // Deux façons de se passer de Wi-Fi : la page du téléphone l'a demandé, ou deux
+        // appuis rapprochés sur le code QR.
+        bool leave = aloneAt != 0 && now >= aloneAt;
+        if (watchGesture.exchange(kNoGesture) == static_cast<int>(ui::Gesture::Tap))
+        {
+            leave = leave || (lastPageTap != 0 && now - lastPageTap <= kDoubleTapMs);
+            lastPageTap = now;
+        }
+
+        if (leave)
+        {
+            aloneAt = 0;
+            lastPageTap = 0;
+            GoAlone();
             return;
         }
 
@@ -2618,6 +2784,7 @@ extern "C" void app_main(void)
     LoadGame();
     LoadRadio();
     LoadSettings();
+    LoadAlone();
     display.SetBrightness(brightness);
     screen.SetRadioHandler(OnRadioAction);
     screen.SetAlarmHandler(OnAlarmAction);
@@ -2648,9 +2815,23 @@ extern "C" void app_main(void)
         Publish("", wifiLink.Ssid(), wifiLink.IpAddress());
         ShowConnected();
     }
+    else if (timeKeeper.HasTime() &&
+             (state == wifi::WifiState::Off ? alone : state != wifi::WifiState::WrongPassword))
+    {
+        // Pas de Wi-Fi, mais la carte connaît l'heure : elle sert de montre. C'est le cas
+        // si l'on a choisi de se passer de Wi-Fi, ou si le réseau retenu ne répond pas
+        // (box éteinte, carte emportée ailleurs) : il sera réessayé chaque minute.
+        lastRetry = NowMs();
+        Publish("", wifiLink.Ssid(), "");
+        if (state != wifi::WifiState::Off)
+        {
+            ShowBriefly(ui::Icon::Wifi, Describe(state).title, "Je continue sans Wi-Fi.");
+        }
+    }
     else
     {
-        // Pas de réseau, ou connexion ratée : la carte crée le sien.
+        // Pas d'heure, pas de réseau connu, ou mot de passe refusé : la carte crée son
+        // propre réseau, pour qu'un téléphone lui donne ce qui lui manque.
         StartPortal();
         if (state != wifi::WifiState::Off)
         {

@@ -339,7 +339,7 @@ namespace rond::ui {
     }
 
     void Screen::ShowQr(const std::string& step, const std::string& title, const std::string& payload,
-                        const std::string& line1, const std::string& line2)
+                        const std::string& line1, const std::string& line2, const std::string& hint)
     {
         if (display_ == nullptr || !display_->Lock())
         {
@@ -381,6 +381,12 @@ namespace rond::ui {
         {
             lv_obj_t* second = AddLabel(root, line2, fontSmall_, kColorMuted, kWidthEdge - 10);
             lv_obj_align(second, LV_ALIGN_TOP_MID, 0, 306);
+        }
+        if (!hint.empty())
+        {
+            // Tout en bas, le rond n'offre plus que 157 points de large : texte court.
+            lv_obj_t* third = AddLabel(root, hint, fontSmall_, kColorBlue, 157);
+            lv_obj_align(third, LV_ALIGN_TOP_MID, 0, 324);
         }
 
         display_->Unlock();

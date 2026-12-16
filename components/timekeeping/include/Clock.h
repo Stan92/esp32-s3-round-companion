@@ -44,6 +44,11 @@ namespace rond::timekeeping {
         // donner l'heure, elle est recopiée dans la puce d'horloge.
         void Poll();
 
+        // Met la carte à cette heure (en secondes depuis 1970, temps universel) et la
+        // recopie dans la puce d'horloge. Sert quand il n'y a pas d'Internet : c'est
+        // le téléphone qui donne l'heure. false si l'heure est invraisemblable.
+        bool Set(std::time_t utc);
+
         // true si la carte connaît l'heure (par la puce d'horloge ou par Internet).
         bool HasTime() const;
 
