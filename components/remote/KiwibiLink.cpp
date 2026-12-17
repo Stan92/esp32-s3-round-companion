@@ -1,0 +1,386 @@
+// ============================================================================
+// KiwibiLink.cpp — La liaison de la carte avec Kiwibi (voir KiwibiLink.h)
+// ============================================================================
+// Deux tâches (≈ threads) passent par ici :
+//   - la tâche principale : Start, Tick, Moved, Stop ;
+//   - la tâche de la liaison, qui exécute les ordres reçus. Ils ne touchent à rien
+//     directement : ils déposent une commande, comme la page web.
+// ============================================================================
+#include "KiwibiLink.h"
+
+#include <cstdio>
+#include <iterator>
+#include <utility>
+#include <vector>
+
+#include "RemoteText.h"
+#include "StationText.h"
+#include "WebText.h"
+#include "esp_log.h"
+#include "nvs.h"
+
+namespace rond::remote {
+
+    namespace {
+
+        const char* TAG = "kiwibi";
+
+        constexpr int kAnnounceMs = 1000;         // l'état est relu chaque seconde
+        constexpr int kCalmMs = 5 * 60 * 1000;    // un mouvement est annoncé après cinq minutes de calme
+
+        constexpr const char* kNamespace = "rond";
+        constexpr const char* kCodeKey = "kiwibi";
+
+        // Les mots de Kiwibi, dans l'ordre des numéros de la carte (ui::Face, ui::MenuItem, ui::RadioSkin).
+        constexpr const char* kFaces[] = {"aurora", "orbits", "atelier", "chrono", "moon", "lume"};
+        constexpr const char* kPages[] = {"watch", "weather", "alarm", "radio", "settings", "game"};
+        constexpr const char* kSkins[] = {"ring", "neon"};
+
+        std::string AlarmName(int index)
+        {
+            return "alarm_" + std::to_string(index + 1);
+        }
+
+        // Une donnée d'un ordre ; vide si elle n'y est pas.
+        std::string Field(const kiwibi::Fields& data, const char* name)
+        {
+            const auto field = data.find(name);
+            return field == data.end() ? std::string() : field->second;
+        }
+
+        kiwibi::Result Wrong()
+        {
+            return kiwibi::Refused("valeur incorrecte");
+        }
+
+        std::string LoadCode()
+        {
+            std::string code;
+            nvs_handle_t handle = 0;
+            if (nvs_open(kNamespace, NVS_READONLY, &handle) == ESP_OK)
+            {
+                size_t size = 0;
+                if (nvs_get_str(handle, kCodeKey, nullptr, &size) == ESP_OK && size > 1)
+                {
+                    code.resize(size);
+                    nvs_get_str(handle, kCodeKey, code.data(), &size);
+                    code.resize(size - 1);   // sans le zéro final
+                }
+
+                nvs_close(handle);
+            }
+
+            return code;
+        }
+
+        // Un code vide efface celui qui était gardé.
+        void SaveCode(const std::string& code)
+        {
+            nvs_handle_t handle = 0;
+            if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK)
+            {
+                return;
+            }
+
+            if (code.empty())
+            {
+                nvs_erase_key(handle, kCodeKey);
+            }
+            else if (nvs_set_str(handle, kCodeKey, code.c_str()) != ESP_OK)
+            {
+                ESP_LOGW(TAG, "Code non garde : il faudra le redonner apres un redemarrage");
+            }
+
+            nvs_commit(handle);
+            nvs_close(handle);
+        }
+    }
+
+    void KiwibiLink::Start(web::IWebSource& source, const std::string& version)
+    {
+        source_ = &source;
+        version_ = version;
+        DeclareOrders();
+
+        std::string code = LoadCode();
+        std::lock_guard<std::mutex> lock(lock_);
+        if (!code.empty())
+        {
+            configured_ = true;
+            newCode_ = std::move(code);   // Tick l'appliquera quand le réseau sera là
+        }
+    }
+
+    void KiwibiLink::Stop()
+    {
+        client_.Stop();
+    }
+
+    void KiwibiLink::State(bool& configured, bool& connected)
+    {
+        std::lock_guard<std::mutex> lock(lock_);
+        configured = configured_;
+        connected = client_.IsConnected();
+    }
+
+    bool KiwibiLink::SetCode(const std::string& code)
+    {
+        if (!code.empty() && !kiwibi::ReadConnection(code))
+        {
+            return false;
+        }
+
+        SaveCode(code);
+        std::lock_guard<std::mutex> lock(lock_);
+        newCode_ = code;
+        configured_ = !code.empty();
+        return true;
+    }
+
+    void KiwibiLink::Apply(const std::string& code)
+    {
+        if (code.empty())
+        {
+            client_.Stop();
+            ESP_LOGI(TAG, "Liaison coupee");
+        }
+        else if (client_.Start(code, version_))
+        {
+            ESP_LOGI(TAG, "Liaison demandee");
+        }
+        else
+        {
+            ESP_LOGW(TAG, "Code de connexion incorrect");
+        }
+    }
+
+    void KiwibiLink::Tick(int64_t nowMs, bool online)
+    {
+        if (nowMs - announcedAt_ < kAnnounceMs)
+        {
+            return;
+        }
+
+        announcedAt_ = nowMs;
+
+        std::optional<std::string> code;
+        bool configured = false;
+        {
+            std::lock_guard<std::mutex> lock(lock_);
+            configured = configured_;
+            if (newCode_ && (online || newCode_->empty()))
+            {
+                code = std::move(newCode_);
+                newCode_.reset();
+            }
+        }
+
+        if (configured)
+        {
+            Announce();
+        }
+
+        if (code)
+        {
+            Apply(*code);
+        }
+    }
+
+    void KiwibiLink::Moved(int64_t nowMs)
+    {
+        const bool calm = movedAt_ == 0 || nowMs - movedAt_ >= kCalmMs;
+        movedAt_ = nowMs;
+
+        bool configured = false;
+        {
+            std::lock_guard<std::mutex> lock(lock_);
+            configured = configured_;
+        }
+
+        if (calm && configured)
+        {
+            client_.Report("moved");
+        }
+    }
+
+    // Dépose une commande, comme la page web. Pendant une sonnerie, la carte n'écoute que
+    // ce qui concerne les réveils : mieux vaut le dire que répondre « fait » à tort.
+    kiwibi::Result KiwibiLink::Send(const char* command, int value, const std::string& text)
+    {
+        return source_->Command(command, value, text) ? kiwibi::Done()
+                                                      : kiwibi::Refused("la carte est occupée (réveil ou réglage du Wi-Fi)");
+    }
+
+    void KiwibiLink::DeclareOrders()
+    {
+        // --- La montre et le menu ---
+        client_.OnOrder("watch_face", [this](const kiwibi::Fields& data) {
+            const int face = IndexOf(kFaces, Field(data, "value"));
+            return face < 0 ? Wrong() : Send("cadran", face);
+        });
+        client_.OnOrder("show_page", [this](const kiwibi::Fields& data) {
+            const std::string page = Field(data, "value");
+            if (page == "menu")
+            {
+                return Send("menu");
+            }
+
+            const int item = IndexOf(kPages, page);
+            return item < 0 ? Wrong() : Send("ouvrir", item);
+        });
+
+        // --- La radio ---
+        client_.OnOrder("radio", [this](const kiwibi::Fields& data) {
+            web::WebStatus status;
+            source_->Status(status);
+            const bool wanted = Field(data, "value") == "on";
+            return status.radio.on == wanted ? kiwibi::Done() : Send("lecture");   // « lecture » bascule
+        });
+        client_.OnOrder("radio_station", [this](const kiwibi::Fields& data) {
+            std::vector<web::WebStation> stations;
+            source_->Stations(stations);
+            std::string names;
+            for (size_t i = 0; i < stations.size(); i++)
+            {
+                if (SameName(stations[i].name, Field(data, "value")))
+                {
+                    return Send("station", static_cast<int>(i));
+                }
+
+                names += (i == 0 ? "" : ", ") + stations[i].name;
+            }
+
+            return kiwibi::Refused("station inconnue ; la carte a : " + names);
+        });
+        client_.OnOrder("radio_skip", [this](const kiwibi::Fields& data) {
+            return Send(Field(data, "value") == "previous" ? "precedente" : "suivante");
+        });
+        client_.OnOrder("radio_volume", [this](const kiwibi::Fields& data) {
+            int volume = 0;
+            return ReadNumber(Field(data, "value"), 0, 100, volume) ? Send("volume", volume) : Wrong();
+        });
+        client_.OnOrder("radio_skin", [this](const kiwibi::Fields& data) {
+            const int skin = IndexOf(kSkins, Field(data, "value"));
+            return skin < 0 ? Wrong() : Send("habillage", skin);
+        });
+
+        // Toute la liste, dans l'écriture que la carte utilise déjà. Vide : les stations d'origine.
+        client_.OnOrder("radio_stations", [this](const kiwibi::Fields& data) {
+            const std::string text = Field(data, "value");
+            std::vector<web::WebStation> stations;
+            for (const audio::Station& station : audio::FromText(text))
+            {
+                stations.push_back({station.name, station.url});
+            }
+
+            if (stations.empty() && !text.empty())
+            {
+                return Wrong();   // illisible : surtout ne pas effacer la liste en place
+            }
+
+            source_->SetStations(stations);
+            return kiwibi::Done();
+        });
+
+        // --- Les réveils ---
+        client_.OnOrder("ringing", [this](const kiwibi::Fields& data) {
+            web::WebStatus status;
+            source_->Status(status);
+            if (!status.ringing)
+            {
+                return kiwibi::Refused("aucun réveil ne sonne");
+            }
+
+            return Send(Field(data, "value") == "snooze" ? "reveil_encore" : "reveil_arreter");
+        });
+        for (int i = 0; i < web::kWebAlarmCount; i++)
+        {
+            client_.OnOrder(AlarmName(i), [this, i](const kiwibi::Fields& data) {
+                int hour = 0;
+                int minute = 0;
+                if (!ReadTime(Field(data, "time"), hour, minute))
+                {
+                    return Wrong();
+                }
+
+                // « actif,heure,minute,jours,son » : l'écriture de la page web.
+                char text[40];
+                snprintf(text, sizeof(text), "%d,%d,%d,%d,%d", Field(data, "enabled") == "on" ? 1 : 0, hour, minute,
+                         ReadDays(Field(data, "days")), Field(data, "sound") == "radio" ? 0 : 1);
+                return Send("reveil", i, text);
+            });
+        }
+
+        // --- La carte ---
+        client_.OnOrder("brightness", [this](const kiwibi::Fields& data) {
+            int brightness = 0;
+            return ReadNumber(Field(data, "value"), 10, 100, brightness) ? Send("luminosite", brightness) : Wrong();
+        });
+        client_.OnOrder("standby", [this](const kiwibi::Fields& data) {
+            int seconds = 0;   // Kiwibi compte en secondes, la carte en minutes
+            return ReadNumber(Field(data, "value"), 0, 3600, seconds) ? Send("veille", seconds / 60) : Wrong();
+        });
+        client_.OnOrder("startup_sound", [this](const kiwibi::Fields& data) {
+            return Send("sons", Field(data, "value") == "on" ? 1 : 0);
+        });
+        client_.OnOrder("board_name", [this](const kiwibi::Fields& data) {
+            const std::string name = Field(data, "value");
+            return web::IsValidBoardName(name)
+                       ? Send("nom", 0, name)
+                       : kiwibi::Refused("24 caractères au plus : lettres minuscules sans accent, chiffres et tirets");
+        });
+        client_.OnOrder("reboot", [this](const kiwibi::Fields&) { return Send("redemarrer"); });
+    }
+
+    // L'état en vigueur, tel que Kiwibi le montre : il voit donc aussi ce que l'on change sur
+    // l'écran ou dans la page web. SetState n'envoie rien si rien n'a changé.
+    void KiwibiLink::Announce()
+    {
+        web::WebStatus status;
+        source_->Status(status);
+
+        kiwibi::Fields state;
+        if (status.face >= 0 && status.face < static_cast<int>(std::size(kFaces)))
+        {
+            state["watch_face"] = kFaces[status.face];
+        }
+
+        state["radio"] = WriteSwitch(status.radio.on);
+        state["radio_volume"] = std::to_string(status.radio.volume);
+        if (status.radio.skin >= 0 && status.radio.skin < static_cast<int>(std::size(kSkins)))
+        {
+            state["radio_skin"] = kSkins[status.radio.skin];
+        }
+
+        std::vector<web::WebStation> stations;
+        source_->Stations(stations);
+        std::vector<audio::Station> list;
+        for (const web::WebStation& station : stations)
+        {
+            list.push_back({station.name, station.url});
+        }
+
+        state["radio_stations"] = audio::ToText(list);
+        if (status.radio.station >= 0 && status.radio.station < static_cast<int>(stations.size()))
+        {
+            state["radio_station"] = stations[status.radio.station].name;
+        }
+
+        for (int i = 0; i < web::kWebAlarmCount; i++)
+        {
+            const web::WebAlarm& alarm = status.alarms[i];
+            const std::string name = AlarmName(i);
+            state[name + "_enabled"] = WriteSwitch(alarm.enabled);
+            state[name + "_time"] = WriteTime(alarm.hour, alarm.minute);
+            state[name + "_days"] = WriteDays(alarm.days);
+            state[name + "_sound"] = alarm.sound == 0 ? "radio" : "melody";
+        }
+
+        state["brightness"] = std::to_string(status.brightness);
+        state["standby"] = std::to_string(status.sleepMinutes * 60);
+        state["startup_sound"] = WriteSwitch(status.bootSound);
+        state["board_name"] = status.board;
+        client_.SetState(state);
+    }
+
+} // namespace rond::remote

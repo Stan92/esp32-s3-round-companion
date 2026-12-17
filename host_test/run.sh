@@ -32,6 +32,7 @@ run()
 
 run alarm       AlarmRulesTest      AlarmRules.cpp
 run audio       StationTextTest     StationText.cpp
+run remote      RemoteTextTest
 run timekeeping ChipTimeTest
 run weather     ForecastParserTest  ForecastParser.cpp
 run web         DnsAnswerTest

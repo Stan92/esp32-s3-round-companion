@@ -147,7 +147,7 @@
   .choix[aria-pressed=true] .nom { font-weight: 650; }
 
   .recherche { display: flex; gap: 8px; }
-  input[type=search] { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; appearance: none; -webkit-appearance: none;
+  input[type=search], input[type=password] { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 12px; appearance: none; -webkit-appearance: none;
                        border: 1px solid var(--bord); background: var(--creux); color: var(--texte); font: inherit; font-size: 16px; }
   input[type=search]::placeholder { color: var(--gris); opacity: 1; }
   .recherche .touche { flex: 0 0 auto; }
@@ -346,6 +346,17 @@
       <p>La carte crée son propre Wi-Fi et affiche un code QR pour lui donner un autre réseau. Si personne ne le rejoint, elle revient sur celui-ci au bout de deux minutes.</p>
       <button class="touche danger" id="oublier">Oublier ce réseau</button>
       <p>Même chose, mais la carte efface ce réseau de sa mémoire.</p>
+    </div>
+
+    <h3><label for="kiwibi-code">Kiwibi</label></h3>
+    <div class="carte">
+      <p id="kiwibi-etat">…</p>
+      <form class="recherche" id="kiwibi-relier">
+        <input type="password" id="kiwibi-code" autocomplete="off" placeholder="Code de connexion">
+        <button type="submit" class="touche">Relier</button>
+      </form>
+      <button class="touche danger" id="kiwibi-oublier" hidden>Couper la liaison</button>
+      <p>Facultatif : sans ce code, la carte ne contacte pas Kiwibi et tout le reste fonctionne.</p>
     </div>
 
     <h3>À propos</h3>
@@ -877,6 +888,34 @@ $('oublier').onclick = () => {
 // on refuse donc le geste d'écartement des doigts quand il commence.
 for (const geste of ['gesturestart', 'gesturechange']) document.addEventListener(geste, (evenement) => evenement.preventDefault());
 for (const onglet of document.querySelectorAll('nav button')) onglet.onclick = () => montrer(onglet.dataset.page);
+
+// ------------------------------------------------------------------ Kiwibi
+// Le code de connexion contient une clé : la carte ne le rend jamais.
+function montrerKiwibi(k) {
+  $('kiwibi-etat').textContent = !k.regle ? 'Pour suivre et commander la carte de partout : ajoute un appareil dans Kiwibi, puis colle ici son code.'
+                               : k.relie ? 'La carte est reliée à Kiwibi.' : 'Code enregistré, liaison en cours…';
+  $('kiwibi-oublier').hidden = !k.regle;
+}
+async function lireKiwibi() {
+  try { montrerKiwibi(await (await fetch('/api/kiwibi')).json()); } catch { /* la pastille du haut dit déjà que la carte est absente */ }
+}
+async function relierKiwibi(code) {
+  try {
+    const reponse = await fetch('/api/kiwibi', { method: 'POST', body: new URLSearchParams({ code }) });
+    if (!reponse.ok) {
+      $('kiwibi-etat').textContent = 'Ce code est incorrect ou incomplet : recopie-le en entier.';
+      return;
+    }
+    $('kiwibi-code').value = '';
+    montrerKiwibi(await reponse.json());
+    setTimeout(lireKiwibi, 5000);   // le temps que la liaison s'établisse
+  } catch {
+    $('kiwibi-etat').textContent = 'La carte n\'a pas répondu.';
+  }
+}
+$('kiwibi-relier').onsubmit = (e) => { e.preventDefault(); const code = $('kiwibi-code').value.trim(); if (code) relierKiwibi(code); };
+$('kiwibi-oublier').onclick = () => { if (confirm('Couper la liaison avec Kiwibi ?')) relierKiwibi(''); };
+lireKiwibi();
 for (const touche of document.querySelectorAll('[data-commande]')) touche.onclick = () => commander(touche.dataset.commande);
 $('cadran-avant').onclick = () => commander('cadran', (etat.cadran + CADRANS.length - 1) % CADRANS.length);
 $('cadran-apres').onclick = () => commander('cadran', (etat.cadran + 1) % CADRANS.length);

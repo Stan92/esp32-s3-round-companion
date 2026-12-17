@@ -332,6 +332,42 @@ namespace rond::web {
             return SendJson(request, "{}");
         }
 
+        // La réponse de /api/kiwibi, lue ou écrite. Le code n'est jamais rendu.
+        esp_err_t SendKiwibi(httpd_req_t* request)
+        {
+            bool configured = false;
+            bool connected = false;
+            Source(request)->Kiwibi(configured, connected);
+            return SendJson(request, std::string("{\"regle\":") + (configured ? "true" : "false") +
+                                         ",\"relie\":" + (connected ? "true" : "false") + "}");
+        }
+
+        // GET /api/kiwibi : où en est la liaison.
+        esp_err_t OnKiwibiRead(httpd_req_t* request)
+        {
+            return SendKiwibi(request);
+        }
+
+        // POST /api/kiwibi : « code=... », ou un code vide pour couper la liaison. Rien de
+        // ce corps ne va dans un log : il contient une clé.
+        esp_err_t OnKiwibiWrite(httpd_req_t* request)
+        {
+            std::string body(4400, '\0');   // le code contient un certificat
+            if (!ReadBody(request, body.data(), body.size()))
+            {
+                return ESP_FAIL;
+            }
+
+            std::string code;
+            FormValue(body.c_str(), "code", code, body.size());
+            if (!Source(request)->ConnectKiwibi(code))
+            {
+                return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "code incorrect");
+            }
+
+            return SendKiwibi(request);
+        }
+
         // Une adresse que le serveur ne connaît pas. En temps normal : l'erreur 404.
         // Quand la carte a créé son propre réseau, un téléphone qui le rejoint teste
         // l'accès à Internet en demandant une page connue de son fabricant ; grâce au
@@ -397,6 +433,8 @@ namespace rond::web {
             {"/api/stations", HTTP_POST, OnStationsWrite},
             {"/api/etat", HTTP_GET, OnStatusRead},
             {"/api/commande", HTTP_POST, OnCommand},
+            {"/api/kiwibi", HTTP_GET, OnKiwibiRead},
+            {"/api/kiwibi", HTTP_POST, OnKiwibiWrite},
         };
         for (const Route& route : routes)
         {
