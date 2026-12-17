@@ -10,5 +10,5 @@
 idf_component_register(
     SRCS "main.cpp"
     INCLUDE_DIRS "."
-    REQUIRES board ui wifi web timekeeping weather audio alarm esp_app_format espressif__mdns nvs_flash esp_timer esp_driver_gpio esp_hw_support
+    REQUIRES board ui wifi web remote timekeeping weather audio alarm esp_app_format espressif__mdns nvs_flash esp_timer esp_driver_gpio esp_hw_support
 )

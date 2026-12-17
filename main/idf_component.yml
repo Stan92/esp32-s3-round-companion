@@ -14,3 +14,8 @@ dependencies:
   espressif/esp_audio_codec: '^2.7'
   # mDNS : la carte répond à son nom sur le réseau local (« rond-9cf8.local »).
   espressif/mdns: '^1.8'
+  # La liaison avec Kiwibi, facultative à l'usage.
+  kiwibi:
+    git: https://github.com/Stan92/kiwibi-esp-idf.git
+    path: kiwibi
+    version: v0.1.0

@@ -82,6 +82,7 @@ namespace rond::web {
         bool bootSound = true;     // deux notes au démarrage ?
         int sleepMinutes = 0;      // le délai avant la veille de l'écran, en minutes (0 = jamais)
         bool asleep = false;       // l'écran est en veille
+        bool home = false;         // la montre, le menu ou une de ses pages : l'écran se pilote à distance
         std::string network;       // le réseau Wi-Fi rejoint
         std::string address;       // l'adresse de la carte sur ce réseau
         std::string version;       // la version du programme
@@ -123,7 +124,16 @@ namespace rond::web {
         // et, pour certaines, une valeur (le rang voulu, la luminosité...). Elle est seulement déposée : la tâche
         // principale l'exécutera.
         // « text » : le texte qui accompagne certaines commandes (le nouveau nom de la carte).
-        virtual void Command(const std::string& name, int value, const std::string& text) = 0;
+        // false : la carte ne peut pas l'exécuter en ce moment (un réveil sonne, par exemple).
+        virtual bool Command(const std::string& name, int value, const std::string& text) = 0;
+
+        // La liaison avec Kiwibi, le service qui permet de suivre la carte de partout :
+        // "configured" = un code a été donné, "connected" = la liaison marche.
+        virtual void Kiwibi(bool& configured, bool& connected) = 0;
+
+        // Donne à la carte son code de connexion ; vide pour l'oublier. false : code
+        // incorrect. LE CODE CONTIENT UNE CLÉ : il n'est jamais relu ni écrit dans un log.
+        virtual bool ConnectKiwibi(const std::string& code) = 0;
     };
 
     class WebServer

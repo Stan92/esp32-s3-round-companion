@@ -36,6 +36,7 @@
 #include "Board.h"
 #include "Clock.h"
 #include "Display.h"
+#include "KiwibiLink.h"
 #include "Melody.h"
 #include "Motion.h"
 #include "RadioPlayer.h"
@@ -128,6 +129,7 @@ namespace {
     audio::RadioPlayer radio;
     audio::StationList stationList;
     audio::Melody melody;
+    remote::KiwibiLink kiwibiLink;   // la liaison avec Kiwibi, facultative
     alarm::AlarmList alarms;
     wifi::WifiService wifiLink;
     web::WebServer server;
@@ -337,13 +339,31 @@ namespace {
             status.address = shared.address;
         }
 
-        void Command(const std::string& name, int value, const std::string& text) override
+        // Les mêmes conditions que dans HandleRemote, qui exécutera la commande : ici, elles
+        // servent à répondre tout de suite si elle sera ignorée.
+        bool Command(const std::string& name, int value, const std::string& text) override
         {
+            const bool forAlarm = name.starts_with("reveil");
+            const bool forScreen = name == "ouvrir" || name == "menu" || name == "cadran";
             std::lock_guard<std::mutex> lock(remoteLock);
-            if (remoteCommands.size() < kMaxRemoteCommands)
+            if (remoteCommands.size() >= kMaxRemoteCommands || (remoteStatus.ringing && !forAlarm) ||
+                (forScreen && !remoteStatus.home))
             {
-                remoteCommands.push_back({name, value, text});
+                return false;
             }
+
+            remoteCommands.push_back({name, value, text});
+            return true;
+        }
+
+        void Kiwibi(bool& configured, bool& connected) override
+        {
+            kiwibiLink.State(configured, connected);
+        }
+
+        bool ConnectKiwibi(const std::string& code) override
+        {
+            return kiwibiLink.SetCode(code);
         }
 
         // La liste est enregistrée tout de suite ; la tâche principale verra, à son
@@ -2043,6 +2063,7 @@ namespace {
         remoteStatus.bootSound = bootSound;
         remoteStatus.sleepMinutes = sleepMinutes;
         remoteStatus.asleep = asleep;
+        remoteStatus.home = view != View::None && wifiLink.IsConnected();
         remoteStatus.version = esp_app_get_description()->version;
         remoteStatus.freeMemoryKb = static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
         remoteStatus.uptimeSeconds = static_cast<int>(now / 1000);
@@ -2461,6 +2482,7 @@ namespace {
         const bool moved = motion.Moved();
         if (moved)
         {
+            kiwibiLink.Moved(now);
             lastActivity = now;
         }
 
@@ -2515,11 +2537,13 @@ namespace {
         SyncStations();   // la liste des stations a-t-elle été changée depuis la page web ?
         HandleRemote(now);   // les commandes de l'application web
         PublishStatus(now);
+        kiwibiLink.Tick(now, online);
 
         // Un redémarrage demandé depuis l'application : un instant de délai, pour
         // que la réponse à la page ait le temps de partir.
         if (restartAt != 0 && now >= restartAt)
         {
+            kiwibiLink.Stop();
             esp_restart();
         }
         // Le réveil passe avant tout le reste : quand il sonne, il garde l'écran.
@@ -2781,6 +2805,8 @@ extern "C" void app_main(void)
         radio.Start(speaker);
         melody.Start(speaker);   // la mélodie du réveil, au repos jusqu'à une sonnerie
     }
+
+    kiwibiLink.Start(source, esp_app_get_description()->version);
 
     // 5. Le réseau retenu, s'il y en a un.
     wifi::WifiState state = wifi::WifiState::Off;
