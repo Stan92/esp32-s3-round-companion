@@ -211,14 +211,20 @@ namespace rond::remote {
                                                       : kiwibi::Refused("la carte est occupée (réveil ou réglage du Wi-Fi)");
     }
 
+    // La carte décrit elle-même ses ordres : Kiwibi construit sa page d'après eux, sans rien
+    // connaître d'avance. « reboot » et « unlink », eux, appartiennent à son vocabulaire commun.
     void KiwibiLink::DeclareOrders()
     {
+        client_.Describe("round_watch", "Montre ronde");
+
         // --- La montre et le menu ---
-        client_.OnOrder("watch_face", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("watch_face", {"Cadran de la montre", {kiwibi::Choose("value", {{"aurora", "Aurore"}, {"orbits", "Orbites"}, {"atelier", "Atelier"}, {"chrono", "Chronographe"}, {"moon", "Lune"}, {"lume", "Lume"}}).Named("Cadran")}, "Réglages", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             const int face = IndexOf(kFaces, Field(data, "value"));
             return face < 0 ? Wrong() : Send("cadran", face);
         });
-        client_.OnOrder("show_page", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("show_page", {"Afficher une page", {kiwibi::Choose("value", {{"watch", "Montre"}, {"weather", "Météo"}, {"alarm", "Réveil"}, {"radio", "Radio"}, {"settings", "Réglages"}, {"game", "Jeu"}, {"menu", "Menu"}}).Named("Page")}, "Réglages", "", 0, false},
+                        [this](const kiwibi::Fields& data) {
             const std::string page = Field(data, "value");
             if (page == "menu")
             {
@@ -230,13 +236,15 @@ namespace rond::remote {
         });
 
         // --- La radio ---
-        client_.OnOrder("radio", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("radio", {"Radio", {kiwibi::Switch("value")}, "Radio", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             web::WebStatus status;
             source_->Status(status);
             const bool wanted = Field(data, "value") == "on";
             return status.radio.on == wanted ? kiwibi::Done() : Send("lecture");   // « lecture » bascule
         });
-        client_.OnOrder("radio_station", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("radio_station", {"Station de radio", {kiwibi::ChooseFrom("value", "radio_stations").Named("Station")}, "Radio", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             std::vector<web::WebStation> stations;
             source_->Stations(stations);
             std::string names;
@@ -252,20 +260,27 @@ namespace rond::remote {
 
             return kiwibi::Refused("station inconnue ; la carte a : " + names);
         });
-        client_.OnOrder("radio_skip", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("radio_skip", {"Changer de station", {kiwibi::Choose("value", {{"previous", "Précédente"}, {"next", "Suivante"}}).Named("Station")}, "Radio", "", 0, false},
+                        [this](const kiwibi::Fields& data) {
             return Send(Field(data, "value") == "previous" ? "precedente" : "suivante");
         });
-        client_.OnOrder("radio_volume", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("radio_volume", {"Volume de la radio", {kiwibi::Number("value", 0, 100, "%").Named("Volume")}, "Radio", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             int volume = 0;
             return ReadNumber(Field(data, "value"), 0, 100, volume) ? Send("volume", volume) : Wrong();
         });
-        client_.OnOrder("radio_skin", [this](const kiwibi::Fields& data) {
+        // Un cran de plus ou de moins, comme les boutons de la page web.
+        client_.OnOrder("radio_volume_step", {"Ajuster le volume", {kiwibi::Choose("value", {{"down", "Moins fort"}, {"up", "Plus fort"}}).Named("Volume")}, "Radio", "", 0, false},
+                        [this](const kiwibi::Fields& data) { return Send(Field(data, "value") == "down" ? "moins" : "plus"); });
+        client_.OnOrder("radio_skin", {"Habillage de la radio", {kiwibi::Choose("value", {{"ring", "Anneau"}, {"neon", "Onde néon"}}).Named("Habillage")}, "Radio", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             const int skin = IndexOf(kSkins, Field(data, "value"));
             return skin < 0 ? Wrong() : Send("habillage", skin);
         });
 
         // Toute la liste, dans l'écriture que la carte utilise déjà. Vide : les stations d'origine.
-        client_.OnOrder("radio_stations", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("radio_stations", {"Liste des stations", {kiwibi::Of("stations", "value").Named("Stations").Optional()}, "Radio", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             const std::string text = Field(data, "value");
             std::vector<web::WebStation> stations;
             for (const audio::Station& station : audio::FromText(text))
@@ -283,7 +298,8 @@ namespace rond::remote {
         });
 
         // --- Les réveils ---
-        client_.OnOrder("ringing", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("ringing", {"Réveil qui sonne", {kiwibi::Choose("value", {{"snooze", "Encore 5 min"}, {"stop", "Arrêter"}}).Named("Action")}, "Réveils", "", 0, false},
+                        [this](const kiwibi::Fields& data) {
             web::WebStatus status;
             source_->Status(status);
             if (!status.ringing)
@@ -295,7 +311,12 @@ namespace rond::remote {
         });
         for (int i = 0; i < web::kWebAlarmCount; i++)
         {
-            client_.OnOrder(AlarmName(i), [this, i](const kiwibi::Fields& data) {
+            const kiwibi::OrderInfo alarm{"Réveil " + std::to_string(i + 1),
+                                          {kiwibi::Switch("enabled").Named("Actif"), kiwibi::Time("time").Named("Heure"),
+                                           kiwibi::Days("days").Named("Jours (aucun : une seule fois)").Optional(),
+                                           kiwibi::Choose("sound", {{"radio", "Radio"}, {"melody", "Mélodie"}}).Named("Son")},
+                                          "Réveils", "", 0, true};
+            client_.OnOrder(AlarmName(i), alarm, [this, i](const kiwibi::Fields& data) {
                 int hour = 0;
                 int minute = 0;
                 if (!ReadTime(Field(data, "time"), hour, minute))
@@ -312,18 +333,22 @@ namespace rond::remote {
         }
 
         // --- La carte ---
-        client_.OnOrder("brightness", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("brightness", {"Luminosité de l'écran", {kiwibi::Number("value", 10, 100, "%").Named("Luminosité")}, "Réglages", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             int brightness = 0;
             return ReadNumber(Field(data, "value"), 10, 100, brightness) ? Send("luminosite", brightness) : Wrong();
         });
-        client_.OnOrder("standby", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("standby", {"Mise en veille de l'écran", {kiwibi::Choose("value", {{"60", "1 min"}, {"120", "2 min"}, {"300", "5 min"}, {"600", "10 min"}, {"1800", "30 min"}, {"0", "Jamais"}}).Named("Délai")}, "Réglages", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             int seconds = 0;   // Kiwibi compte en secondes, la carte en minutes
             return ReadNumber(Field(data, "value"), 0, 3600, seconds) ? Send("veille", seconds / 60) : Wrong();
         });
-        client_.OnOrder("startup_sound", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("startup_sound", {"Deux notes au démarrage", {kiwibi::Switch("value")}, "Réglages", "", 0, true},
+                        [this](const kiwibi::Fields& data) {
             return Send("sons", Field(data, "value") == "on" ? 1 : 0);
         });
-        client_.OnOrder("board_name", [this](const kiwibi::Fields& data) {
+        client_.OnOrder("board_name", {"Nom de l'appareil sur le réseau", {kiwibi::Text("value", 24).Named("Nom")}, "Réglages", "L'adresse de sa page web sur le réseau local changera aussi.", 0, true},
+                        [this](const kiwibi::Fields& data) {
             const std::string name = Field(data, "value");
             return web::IsValidBoardName(name)
                        ? Send("nom", 0, name)

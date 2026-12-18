@@ -5,7 +5,7 @@ dependencies:
   idf:
     version: '>=6.0'
   # La bibliothèque graphique : textes, formes, code QR.
-  lvgl/lvgl: '^9.2'
+  lvgl/lvgl: '9.6.0~1'
   # Le lien entre LVGL et l'écran : la tâche qui dessine, le verrou, l'envoi des images.
   espressif/esp_lvgl_port: '^2.4'
   # Le pilote de la puce de l'écran (ST77916).
@@ -18,4 +18,4 @@ dependencies:
   kiwibi:
     git: https://github.com/Stan92/kiwibi-esp-idf.git
     path: kiwibi
-    version: v0.1.0
+    version: v0.3.0
