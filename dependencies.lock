@@ -58,7 +58,7 @@ dependencies:
       type: service
     version: 2.9.3
   espressif/mdns:
-    component_hash: b45092fd24df8389889e42e2c23aa9490bd4edf763cf912f3db8a4047733da4d
+    component_hash: 29c9a54a0ac5bc47ef6bc6fad0e25562e93e4daba858a9742b7a8e3c3077503f
     dependencies:
     - name: idf
       require: private
@@ -66,7 +66,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.16.0
+    version: 1.16.1
   espressif/mqtt:
     component_hash: ffe3c2866ca7c7db72b93ce6103026036ad21f6fa6efe03ae68d054f2cc4e18d
     dependencies:
@@ -82,7 +82,7 @@ dependencies:
       type: idf
     version: 6.1.1
   kiwibi:
-    component_hash: a4cacdbc8d2fb28af334eecdf7a0cc08aec74c115c334b8899c9f794deaaf9c0
+    component_hash: c2a791e20f1fa243511d02180b6c2c318a785c3a4e49bf4546fc0ba7cba1fefe
     dependencies:
     - name: idf
       version: '>=5.3'
@@ -94,7 +94,7 @@ dependencies:
       git: https://github.com/Stan92/kiwibi-esp-idf.git
       path: kiwibi
       type: git
-    version: a9b57d735a47339737131e7dc80505f71c237c97
+    version: 2da02659625e96b008d9f8182f8eebd2f7d50cd0
   lvgl/lvgl:
     component_hash: 7d82410747bbfb319531449749e940f440f8414f041f9eaba13f0d1dd7f58cdd
     dependencies:
@@ -134,6 +134,6 @@ direct_dependencies:
 - idf
 - kiwibi
 - lvgl/lvgl
-manifest_hash: f064d00ca1dd4f9e3e43c47e37276eb0f30e49fc5013d4e961786f12d09d940f
+manifest_hash: 2db32fb1bfbccf173e55e41eac75248a77e7e58f132184a8907fee8060c7a194
 target: esp32s3
 version: 3.0.0
