@@ -915,7 +915,13 @@ async function relierKiwibi(code) {
 }
 $('kiwibi-relier').onsubmit = (e) => { e.preventDefault(); const code = $('kiwibi-code').value.trim(); if (code) relierKiwibi(code); };
 $('kiwibi-oublier').onclick = () => { if (confirm('Couper la liaison avec Kiwibi ?')) relierKiwibi(''); };
-lireKiwibi();
+// Relue toutes les dix secondes : la liaison peut changer sans cette page, par exemple quand
+// la carte est déliée depuis Kiwibi. Le délai part de la fin de la lecture précédente.
+async function surveillerKiwibi() {
+  await lireKiwibi();
+  setTimeout(surveillerKiwibi, 10000);
+}
+surveillerKiwibi();
 for (const touche of document.querySelectorAll('[data-commande]')) touche.onclick = () => commander(touche.dataset.commande);
 $('cadran-avant').onclick = () => commander('cadran', (etat.cadran + CADRANS.length - 1) % CADRANS.length);
 $('cadran-apres').onclick = () => commander('cadran', (etat.cadran + 1) % CADRANS.length);
