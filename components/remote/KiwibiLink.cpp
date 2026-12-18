@@ -330,6 +330,13 @@ namespace rond::remote {
                        : kiwibi::Refused("24 caractères au plus : lettres minuscules sans accent, chiffres et tirets");
         });
         client_.OnOrder("reboot", [this](const kiwibi::Fields&) { return Send("redemarrer"); });
+        // Envoyé par Kiwibi quand on y délie la carte : elle oublie son code de connexion, comme
+        // si on l'avait effacé dans la page web. La liaison est coupée par la boucle, juste
+        // après cette réponse ; tout le reste continue de marcher.
+        client_.OnOrder("unlink", [this](const kiwibi::Fields&) {
+            SetCode("");
+            return kiwibi::Done();
+        });
     }
 
     // L'état en vigueur, tel que Kiwibi le montre : il voit donc aussi ce que l'on change sur
