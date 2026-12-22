@@ -205,17 +205,19 @@ namespace rond::remote {
         return configured_;
     }
 
-    // Kiwibi ne connaît pas la batterie d'avance : la carte lui décrit ces deux mesures et
-    // ces deux événements (nom, unité, nombre de décimales, une phrase d'explication).
+    // La carte décrit à Kiwibi ces deux mesures et ces deux événements : nom, unité, nombre
+    // de décimales, et une phrase d'explication (120 caractères au plus, sinon ignorée).
+    // Les codes « battery » et « battery_voltage » sont aussi au catalogue commun de Kiwibi,
+    // qui l'emporte alors pour le nom et les décimales : ne pas changer ces codes.
     void KiwibiLink::DeclareBattery()
     {
         client_.DescribeMeasure({"battery", "Batterie", "%", 0,
-                                 "Niveau estimé d'après la tension ; il se lit un peu trop haut pendant la charge."});
+                                 "Estimée d'après la tension : un peu trop haute pendant la charge."});
         client_.DescribeMeasure({"battery_voltage", "Tension de la batterie", "V", 2, "Environ 4,2 V pleine et 3,3 V vide."});
         client_.DescribeEvent({"computer_on", "Branchée à un ordinateur", false,
-                               "Un ordinateur allumé est au bout du câble USB : il alimente la montre."});
+                               "Un ordinateur est branché sur le port USB de la montre. Cela ne dit pas si la batterie charge."});
         client_.DescribeEvent({"computer_off", "Débranchée de l'ordinateur", false,
-                               "Plus d'ordinateur : la montre est sur sa batterie ou sur un chargeur, sans pouvoir le dire."});
+                               "Plus d'ordinateur branché. Cela ne veut pas dire « sur batterie » : un chargeur mural n'est pas reconnu."});
     }
 
     bool KiwibiLink::BatteryDue(int64_t nowMs)
