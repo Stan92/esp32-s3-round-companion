@@ -82,7 +82,7 @@ namespace {
     constexpr int kForgetHoldMs = 3000;           // durée d'appui sur BOOT pour oublier le réseau
     constexpr int kPowerOffHoldMs = 2000;         // durée d'appui sur PWR pour éteindre la carte
     constexpr int kPowerCutMs = 1500;             // PWR relâché : délai au-delà duquel on sait qu'elle ne s'éteindra pas (USB)
-    constexpr int kPowerReleaseMs = 10000;        // attente maximale du relâchement de PWR
+    constexpr int kPowerFadeMs = 1000;            // le temps que l'écran s'éteigne en fondu avant le sommeil profond
     constexpr int kMessageMs = 5000;              // durée d'affichage d'un message avant de revenir au code QR
     constexpr int kQuestionMs = 15000;            // une question sans réponse s'efface au bout de ce délai
     constexpr int kPortalCloseMs = 20000;         // après une réussite, la carte ferme son réseau au bout de ce délai…
@@ -2558,13 +2558,13 @@ namespace {
     }
 
     // -----------------------------------------------------------------------------
-    // Le bouton PWR : deux secondes d'appui = éteindre la carte (sur batterie)
+    // Le bouton PWR : deux secondes d'appui = éteindre la carte
     // -----------------------------------------------------------------------------
 
-    // Éteint la carte. Sur batterie, cette fonction ne se termine pas : le courant est
-    // coupé avant. Si elle se termine, c'est que l'USB alimente la carte.
+    // Éteint la carte, et ne revient jamais : sur batterie, le courant est coupé ; sur
+    // USB, la puce s'endort profondément.
     // Rien à enregistrer : chaque réglage l'est au moment où on le change.
-    void PowerOff(int64_t now)
+    [[noreturn]] void PowerOff()
     {
         ESP_LOGI(TAG, "Bouton PWR : extinction");
         if (ringing)
@@ -2574,30 +2574,37 @@ namespace {
 
         radioOn = false;
         radio.Stop();
-        questionUntil = 0;
         if (asleep)
         {
-            asleep = false;
             display.Wake(brightness);
         }
 
         // Le bouton tient encore la carte allumée : le dire, et attendre qu'on le lâche.
         screen.ShowMessage(ui::Icon::None, "À bientôt", "Relâche le bouton.");
+        kiwibiLink.Stop();   // Kiwibi voit la carte partir, au lieu de constater son silence
         power.Release();
-        while (power.ButtonPressed() && NowMs() - now < kPowerReleaseMs)
+        while (power.ButtonPressed())
         {
             vTaskDelay(pdMS_TO_TICKS(50));
         }
 
+        // Sur batterie, le courant vient d'être coupé : la suite ne s'exécute pas.
+        // Toujours là : l'USB est branché. Le programme ne peut pas couper ce courant-là,
+        // il fait donc un « faux arrêt » (voir Power.h) : écran noir, radio et Wi-Fi
+        // éteints, puis sommeil profond jusqu'au prochain appui sur PWR.
+        screen.ShowMessage(ui::Icon::None, "À bientôt", "PWR pour rallumer.");
         vTaskDelay(pdMS_TO_TICKS(kPowerCutMs));
+        display.Sleep();
+        wifiLink.Stop();
+        vTaskDelay(pdMS_TO_TICKS(kPowerFadeMs));
 
-        // Toujours là : l'USB est branché. On reprend la main sur l'alimentation, pour
-        // que la carte passe sur sa batterie sans s'éteindre quand on débranchera l'USB.
-        power.Hold();
-        ESP_LOGI(TAG, "Alimentee par l'USB : la carte reste allumee");
-        lastActivity = NowMs();
-        touchedButton.store(kNoButton);
-        ShowBriefly(ui::Icon::None, "USB branché", "La carte reste allumée.");
+        // Un appui pendant le fondu réveillerait la carte aussitôt : attendre qu'il cesse.
+        while (power.ButtonPressed())
+        {
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+
+        power.Sleep();
     }
 
     // Le réglage « Batterie » à l'écran : on relit la tension toutes les cinq secondes.
@@ -2631,7 +2638,7 @@ namespace {
 
         if (powerButton.Update(pressed, now))
         {
-            PowerOff(now);
+            PowerOff();
         }
     }
 
