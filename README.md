@@ -66,6 +66,7 @@ Les écrans ci-dessus ont été relevés sur la carte, avec une heure et une mé
 - **Deux appuis rapprochés** : ouvrir le menu depuis un cadran, y revenir depuis un autre écran.
 - **Toucher le grand médaillon du menu** : ouvrir l'entrée.
 - **Maintenir le bouton BOOT trois secondes** : oublier le réseau Wi-Fi.
+- **Sur batterie, maintenir le bouton PWR** : jusqu'à l'affichage de « Démarrage » pour allumer la carte, deux secondes pour l'éteindre. Le niveau de la batterie se lit dans Réglages (premier écran). Éteinte, elle ne fait plus sonner les réveils. Branchée à l'USB, elle reste toujours allumée.
 
 ### La veille de l'écran
 
@@ -102,7 +103,7 @@ La page n'a pas de mot de passe : tout appareil du réseau peut piloter la carte
 | Son | convertisseur PCM5101, haut-parleur sur le connecteur SPK |
 | Mouvement | QMI8658, utilisé par le jeu et par le réveil de l'écran |
 | Horloge | PCF85063, qui garde l'heure |
-| Non utilisés | microphone, lecteur microSD, batterie, Bluetooth |
+| Non utilisés | microphone, lecteur microSD, Bluetooth |
 
 <p align="center"><img src="images/carte-waveshare.jpg" width="420" alt="La carte Waveshare : dimensions, connecteurs et boutons"><br>Dimensions en millimètres, connecteurs et boutons (illustration du fabricant, Waveshare)</p>
 
@@ -166,7 +167,7 @@ La flash fait 16 Mo et `factory` commence à 64 Ko : la partition peut aller jus
 
 ## Tests
 
-Les calculs qui ne touchent pas au matériel sont essayés sur PC, sans la carte : règles des réveils, liste des stations, lecture des réponses météo, format de la puce d'horloge, textes des pages web, réponses du portail Wi-Fi. Il faut seulement `g++` (Linux, macOS, ou WSL sous Windows) :
+Les calculs qui ne touchent pas au matériel sont essayés sur PC, sans la carte : règles des réveils, appui long sur un bouton, liste des stations, lecture des réponses météo, format de la puce d'horloge, textes des pages web, réponses du portail Wi-Fi. Il faut seulement `g++` (Linux, macOS, ou WSL sous Windows) :
 
 ```
 bash host_test/run.sh

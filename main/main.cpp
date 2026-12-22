@@ -18,6 +18,9 @@
 //   Pour lui faire oublier le réseau retenu : le bouton « Oublier ce réseau » des
 //   Réglages (dans le menu), ou le bouton BOOT de la carte appuyé trois secondes.
 //
+//   Sur batterie : appuyer sur PWR jusqu'à « Démarrage » l'allume, le tenir deux
+//   secondes l'éteint.
+//
 // Organisation : chaque brique est un composant (dossier "components") ; ce
 // fichier les fait travailler ensemble. Il y a trois tâches (≈ threads) :
 //   - la tâche principale, qui exécute app_main puis la boucle de Tick ;
@@ -33,12 +36,16 @@
 
 #include "Alarm.h"
 #include "CaptiveDns.h"
+#include "Battery.h"
+#include "BatteryLevel.h"
 #include "Board.h"
 #include "Clock.h"
 #include "Display.h"
+#include "HoldButton.h"
 #include "KiwibiLink.h"
 #include "Melody.h"
 #include "Motion.h"
+#include "Power.h"
 #include "RadioPlayer.h"
 #include "Screen.h"
 #include "Speaker.h"
@@ -73,6 +80,9 @@ namespace {
     // --- Réglages ------------------------------------------------------------------
     constexpr int kTickMs = 100;                  // la boucle principale tourne dix fois par seconde
     constexpr int kForgetHoldMs = 3000;           // durée d'appui sur BOOT pour oublier le réseau
+    constexpr int kPowerOffHoldMs = 2000;         // durée d'appui sur PWR pour éteindre la carte
+    constexpr int kPowerCutMs = 1500;             // PWR relâché : délai au-delà duquel on sait qu'elle ne s'éteindra pas (USB)
+    constexpr int kPowerReleaseMs = 10000;        // attente maximale du relâchement de PWR
     constexpr int kMessageMs = 5000;              // durée d'affichage d'un message avant de revenir au code QR
     constexpr int kQuestionMs = 15000;            // une question sans réponse s'efface au bout de ce délai
     constexpr int kPortalCloseMs = 20000;         // après une réussite, la carte ferme son réseau au bout de ce délai…
@@ -85,6 +95,8 @@ namespace {
     constexpr int kConnectedMs = 4000;            // durée de l'écran « Connecté » avant de montrer la montre
     constexpr int kMenuIdleMs = 20000;            // le menu, laissé sans y toucher, rend la place à la montre
     constexpr int kSettingsIdleMs = 30000;        // les réglages aussi
+    constexpr int kBatteryRefreshMs = 5000;       // le réglage « Batterie » se met à jour toutes les cinq secondes
+    constexpr int kNoBatteryMv = 3000;            // sous cette tension, on suppose qu'aucune batterie n'est branchée
     constexpr int kSoonMs = 2500;                 // durée du message « Bientôt disponible »
     constexpr int kWeatherIdleMs = 60000;         // la page Météo, laissée seule, rend la place à la montre
     constexpr int kWebQrMs = 120000;              // le code QR de la page web reste deux minutes
@@ -122,6 +134,8 @@ namespace {
     board::Display display;
     board::Touch touch;
     board::Motion motion;
+    board::Power power;
+    board::Battery battery;
     ui::Screen screen;
     timekeeping::Clock timeKeeper;
     weather::WeatherService forecast;
@@ -194,6 +208,7 @@ namespace {
     bool weatherStale = false;                       // la météo connue est trop vieille pour être montrée
     int64_t buttonDownSince = 0;                     // début de l'appui en cours sur BOOT (0 = relâché)
     bool buttonHandled = false;                      // l'appui en cours a déjà produit son effet
+    board::HoldButton powerButton(kPowerOffHoldMs);  // reconnaît l'appui long sur PWR
     View view = View::None;                          // ce que l'écran montre
     int64_t viewUntil = 0;                           // instant où le menu ou une de ses pages se referme tout seul
     std::vector<audio::Station> stations;            // les stations (copie de celles de stationList)
@@ -518,6 +533,7 @@ namespace {
     // doigt vers la gauche ou la droite, comme dans le menu ; le bouton agit.
     enum class Setting
     {
+        Battery,      // le niveau de la batterie (rien à régler : on le lit)
         WebPage,      // le code QR de l'application web
         Brightness,   // la luminosité de l'écran
         Sleep,        // le délai avant que l'écran s'éteigne
@@ -525,7 +541,31 @@ namespace {
         OtherNetwork, // donner un autre réseau à la carte
         Forget,       // oublier le réseau retenu
     };
-    constexpr int kSettingCount = 6;
+    constexpr int kSettingCount = 7;
+
+    // Le texte du réglage « Batterie » : le pourcentage, puis la tension, par exemple
+    // « 78 % » et « 3,95 V ».
+    std::string BatteryText()
+    {
+        if (!battery.Ready())
+        {
+            return "Mesure impossible.";
+        }
+
+        const int millivolts = battery.Millivolts();
+        if (millivolts < kNoBatteryMv)
+        {
+            return "Aucune batterie branchée.";
+        }
+
+        // La tension arrondie au centième de volt (3 954 mV → 395), puis écrite avec
+        // une virgule : %d,%02d donne « 3,95 ». %% écrit le signe %.
+        const int centivolts = (millivolts + 5) / 10;
+        char text[40];
+        snprintf(text, sizeof(text), "%d %%\n%d,%02d V", board::BatteryPercent(millivolts), centivolts / 100,
+                 centivolts % 100);
+        return text;
+    }
 
     void ShowSettings()
     {
@@ -545,6 +585,10 @@ namespace {
 
         switch (static_cast<Setting>(settingsIndex))
         {
+            case Setting::Battery:
+                screen.ShowMessage(ui::Icon::None, "Batterie", BatteryText(), position);
+                break;
+
             case Setting::WebPage:
                 if (!wifiLink.IsConnected())
                 {
@@ -847,6 +891,9 @@ namespace {
     {
         switch (static_cast<Setting>(settingsIndex))
         {
+            case Setting::Battery:
+                return false;   // pas de bouton : on ne fait que lire
+
             case Setting::WebPage:
                 ShowWebQr();
                 return false;
@@ -2511,6 +2558,84 @@ namespace {
     }
 
     // -----------------------------------------------------------------------------
+    // Le bouton PWR : deux secondes d'appui = éteindre la carte (sur batterie)
+    // -----------------------------------------------------------------------------
+
+    // Éteint la carte. Sur batterie, cette fonction ne se termine pas : le courant est
+    // coupé avant. Si elle se termine, c'est que l'USB alimente la carte.
+    // Rien à enregistrer : chaque réglage l'est au moment où on le change.
+    void PowerOff(int64_t now)
+    {
+        ESP_LOGI(TAG, "Bouton PWR : extinction");
+        if (ringing)
+        {
+            StopRinging();
+        }
+
+        radioOn = false;
+        radio.Stop();
+        questionUntil = 0;
+        if (asleep)
+        {
+            asleep = false;
+            display.Wake(brightness);
+        }
+
+        // Le bouton tient encore la carte allumée : le dire, et attendre qu'on le lâche.
+        screen.ShowMessage(ui::Icon::None, "À bientôt", "Relâche le bouton.");
+        power.Release();
+        while (power.ButtonPressed() && NowMs() - now < kPowerReleaseMs)
+        {
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(kPowerCutMs));
+
+        // Toujours là : l'USB est branché. On reprend la main sur l'alimentation, pour
+        // que la carte passe sur sa batterie sans s'éteindre quand on débranchera l'USB.
+        power.Hold();
+        ESP_LOGI(TAG, "Alimentee par l'USB : la carte reste allumee");
+        lastActivity = NowMs();
+        touchedButton.store(kNoButton);
+        ShowBriefly(ui::Icon::None, "USB branché", "La carte reste allumée.");
+    }
+
+    // Le réglage « Batterie » à l'écran : on relit la tension toutes les cinq secondes.
+    void RefreshBattery(int64_t now)
+    {
+        // "static" dans une fonction : la variable garde sa valeur d'un appel à l'autre
+        // (≈ un champ privé de la classe en C#).
+        static int64_t lastRefresh = 0;
+        if (view != View::Settings || settingsIndex != static_cast<int>(Setting::Battery) ||
+            now - lastRefresh < kBatteryRefreshMs)
+        {
+            return;
+        }
+
+        lastRefresh = now;
+
+        // ShowSettings repousse le retour à la montre : on garde l'échéance d'avant,
+        // pour que les réglages se referment quand même s'ils restent sans qu'on y touche.
+        const int64_t until = viewUntil;
+        ShowSettings();
+        viewUntil = until;
+    }
+
+    void WatchPower(int64_t now)
+    {
+        const bool pressed = power.ButtonPressed();
+        if (pressed)
+        {
+            lastActivity = now;   // un appui, même court, rallume l'écran
+        }
+
+        if (powerButton.Update(pressed, now))
+        {
+            PowerOff(now);
+        }
+    }
+
+    // -----------------------------------------------------------------------------
     // Un passage de la boucle principale
     // -----------------------------------------------------------------------------
     void Tick()
@@ -2546,6 +2671,10 @@ namespace {
             kiwibiLink.Stop();
             esp_restart();
         }
+
+        WatchPower(now);   // avant le réveil : on peut éteindre la carte même s'il sonne
+        RefreshBattery(now);
+
         // Le réveil passe avant tout le reste : quand il sonne, il garde l'écran.
         CheckAlarms(now);
         RunStandby(now);
@@ -2714,6 +2843,10 @@ namespace {
 // -----------------------------------------------------------------------------
 extern "C" void app_main(void)
 {
+    // 0. Sur batterie, la carte ne vit que tant qu'on appuie sur PWR : prendre le relais
+    //    du doigt avant toute autre chose.
+    power.Hold();
+
     // 1. La mémoire permanente. Si son format a changé (nouvelle version d'ESP-IDF)
     //    ou qu'elle est pleine, on l'efface et on recommence.
     esp_err_t error = nvs_flash_init();
@@ -2757,6 +2890,9 @@ extern "C" void app_main(void)
 
     // Le capteur de mouvement, sur le même bus : il sert au jeu.
     motion.Init();
+
+    // La mesure de la tension de la batterie (réglage « Batterie »).
+    battery.Init();
 
     // 3. Le bouton BOOT : une entrée, tenue au niveau haut par une résistance
     //    interne quand le bouton est relâché.
