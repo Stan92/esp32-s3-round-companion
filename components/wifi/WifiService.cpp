@@ -580,4 +580,15 @@ namespace rond::wifi {
         state_.store(WifiState::Off);
     }
 
+    void WifiService::Stop()
+    {
+        if (!initialized_)
+        {
+            return;
+        }
+
+        Disconnect();
+        esp_wifi_stop();
+    }
+
 } // namespace rond::wifi

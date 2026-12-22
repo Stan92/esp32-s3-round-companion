@@ -82,6 +82,9 @@ namespace rond::wifi {
         // ConnectSaved() y revient.
         void Disconnect();
 
+        // Éteint la radio Wi-Fi. À appeler juste avant le sommeil profond.
+        void Stop();
+
         // Fait de la carte un POINT D'ACCÈS : elle crée son propre réseau Wi-Fi, auquel un
         // téléphone peut se connecter directement, sans box. La carte y a l'adresse
         // 192.168.4.1 et distribue elle-même les adresses à ceux qui la rejoignent.

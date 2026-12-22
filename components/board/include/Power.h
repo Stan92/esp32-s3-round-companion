@@ -10,8 +10,11 @@
 //   - pour s'éteindre, il remet la broche à 0. La coupure n'a lieu que lorsque le
 //     bouton est relâché, puisque lui aussi tient l'interrupteur.
 //
-// Branchée à l'USB, la carte ne passe pas par cet interrupteur : elle est toujours
-// allumée, et le programme ne peut pas l'éteindre.
+// Branchée à l'USB, la carte ne passe pas par cet interrupteur : le programme ne peut
+// pas couper le courant. Il la met donc en « sommeil profond » (Sleep) : tout s'arrête,
+// sauf un tout petit circuit de la puce qui surveille le bouton PWR. Vu de l'extérieur,
+// elle est éteinte, et la batterie continue de se charger. Si l'on débranche l'USB
+// pendant ce sommeil, l'interrupteur est ouvert : elle s'éteint alors pour de bon.
 // ============================================================================
 #pragma once
 
@@ -24,8 +27,14 @@ namespace rond::board {
         void Hold();
 
         // Ne garde plus la carte allumée : sur batterie, elle s'éteint dès que PWR est
-        // relâché. Sur USB, il ne se passe rien.
+        // relâché. Sur USB, il ne se passe rien : appeler ensuite Sleep.
         void Release();
+
+        // Le « faux arrêt », sur USB : dort jusqu'au prochain appui sur PWR. NE REVIENT
+        // JAMAIS : la puce perd sa mémoire vive, et le réveil est un démarrage complet
+        // (app_main reprend au début). À appeler bouton relâché, sinon elle se réveille
+        // aussitôt. [[noreturn]] le dit au compilateur (≈ [DoesNotReturn] en C#).
+        [[noreturn]] void Sleep();
 
         // Le bouton PWR est-il appuyé ?
         bool ButtonPressed() const;

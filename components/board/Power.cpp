@@ -6,7 +6,9 @@
 #include "Board.h"
 
 #include "driver/gpio.h"
+#include "driver/rtc_io.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 
 namespace rond::board {
 
@@ -40,7 +42,9 @@ namespace rond::board {
         gpio_hold_en(kHoldPin);
 
         // Le bouton PWR : une entrée. La carte a déjà une résistance qui la tient à 1
-        // quand il est relâché.
+        // quand il est relâché. Après un sommeil profond, la broche appartient encore au
+        // petit circuit qui le surveillait : rtc_gpio_deinit la rend au programme.
+        rtc_gpio_deinit(kButtonPin);
         gpio_config_t button = {};
         button.pin_bit_mask = 1ULL << kPowerButton;
         button.mode = GPIO_MODE_INPUT;
@@ -53,6 +57,17 @@ namespace rond::board {
     {
         gpio_set_level(kHoldPin, 0);
         gpio_hold_dis(kHoldPin);   // la valeur 0 n'agit qu'une fois le verrou ouvert
+    }
+
+    void Power::Sleep()
+    {
+        // Se réveiller quand la broche du bouton passe à 0, c'est-à-dire à l'appui.
+        ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(kButtonPin, 0));
+        ESP_LOGI(TAG, "Sommeil profond : un appui sur PWR rallume la carte");
+
+        // Les autres broches sont lâchées. Des résistances de la carte tiennent alors
+        // éteints le rétroéclairage et l'interrupteur de la batterie.
+        esp_deep_sleep_start();
     }
 
     bool Power::ButtonPressed() const

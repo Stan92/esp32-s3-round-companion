@@ -66,7 +66,7 @@ Les écrans ci-dessus ont été relevés sur la carte, avec une heure et une mé
 - **Deux appuis rapprochés** : ouvrir le menu depuis un cadran, y revenir depuis un autre écran.
 - **Toucher le grand médaillon du menu** : ouvrir l'entrée.
 - **Maintenir le bouton BOOT trois secondes** : oublier le réseau Wi-Fi.
-- **Sur batterie, maintenir le bouton PWR** : jusqu'à l'affichage de « Démarrage » pour allumer la carte, deux secondes pour l'éteindre. Le niveau de la batterie se lit dans Réglages (premier écran). Éteinte, elle ne fait plus sonner les réveils. Branchée à l'USB, elle reste toujours allumée.
+- **Sur batterie, maintenir le bouton PWR** : jusqu'à l'affichage de « Démarrage » pour allumer la carte, deux secondes pour l'éteindre. Le niveau de la batterie se lit dans Réglages (premier écran). Éteinte, elle ne fait plus sonner les réveils. Câble USB branché, l'extinction marche aussi : l'écran devient noir, la batterie continue de se charger, et un appui sur PWR rallume la carte. Brancher le câble sur une carte éteinte l'allume. Pour installer un programme, la carte doit être allumée : éteinte, son port série disparaît.
 
 ### La veille de l'écran
 

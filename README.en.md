@@ -66,7 +66,7 @@ These screens were captured on the board, with a time and weather chosen for the
 - **Double tap**: open the menu from a watch face, or go back to it from another screen.
 - **Tap the large medallion in the menu**: open that entry.
 - **Hold the BOOT button for three seconds**: forget the Wi-Fi network.
-- **On battery, hold the PWR button**: until "Démarrage" shows up to turn the board on, two seconds to turn it off. The battery level is the first screen of Settings. Alarms do not ring while it is off. When powered by USB, it always stays on.
+- **On battery, hold the PWR button**: until "Démarrage" shows up to turn the board on, two seconds to turn it off. The battery level is the first screen of Settings. Alarms do not ring while it is off. With the USB cable plugged in, turning it off works too: the screen goes black, the battery keeps charging, and pressing PWR turns the board back on. Plugging the cable into a board that is off turns it on. To flash a program, the board must be on: its serial port disappears while it is off.
 
 ### Screen sleep
 
