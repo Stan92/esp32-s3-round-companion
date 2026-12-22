@@ -2628,6 +2628,23 @@ namespace {
         viewUntil = until;
     }
 
+    // Ce que Kiwibi apprend de l'alimentation : le niveau de la batterie toutes les cinq
+    // minutes, et si un ordinateur est branché. Sans batterie, aucun niveau n'est envoyé.
+    void ReportPower(int64_t now)
+    {
+        kiwibiLink.Computer(now, power.ComputerConnected());
+        if (!battery.Ready() || !kiwibiLink.BatteryDue(now))
+        {
+            return;
+        }
+
+        const int millivolts = battery.Millivolts();
+        if (millivolts >= kNoBatteryMv)
+        {
+            kiwibiLink.Battery(board::BatteryPercent(millivolts), millivolts);
+        }
+    }
+
     void WatchPower(int64_t now)
     {
         const bool pressed = power.ButtonPressed();
@@ -2669,6 +2686,7 @@ namespace {
         SyncStations();   // la liste des stations a-t-elle été changée depuis la page web ?
         HandleRemote(now);   // les commandes de l'application web
         PublishStatus(now);
+        ReportPower(now);
         kiwibiLink.Tick(now, online);
 
         // Un redémarrage demandé depuis l'application : un instant de délai, pour

@@ -7,6 +7,7 @@
 
 #include "driver/gpio.h"
 #include "driver/rtc_io.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
 
@@ -73,6 +74,11 @@ namespace rond::board {
     bool Power::ButtonPressed() const
     {
         return gpio_get_level(kButtonPin) == 0;
+    }
+
+    bool Power::ComputerConnected() const
+    {
+        return usb_serial_jtag_is_connected();
     }
 
 } // namespace rond::board

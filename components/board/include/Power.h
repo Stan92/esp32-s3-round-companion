@@ -38,6 +38,12 @@ namespace rond::board {
 
         // Le bouton PWR est-il appuyé ?
         bool ButtonPressed() const;
+
+        // Un ordinateur allumé est-il au bout du câble USB ? La puce le sait parce qu'il
+        // lui envoie un signal chaque milliseconde. ATTENTION : false ne veut pas dire
+        // « sur batterie ». Un chargeur mural n'envoie rien, et la carte n'a aucun fil
+        // pour mesurer le courant de l'USB : le programme ne peut pas le voir.
+        bool ComputerConnected() const;
     };
 
 } // namespace rond::board

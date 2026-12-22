@@ -3,6 +3,7 @@
 # =============================================================================
 #   KiwibiLink   : relie la carte au service Kiwibi (facultatif)
 #   RemoteText.h : la traduction des valeurs échangées (calcul pur)
+#   SteadySwitch.h : un oui / non qui ne change que s'il dure (calcul pur)
 #
 # REQUIRES :
 #   web       : l'interface IWebSource, par laquelle passent les ordres
