@@ -66,6 +66,7 @@ These screens were captured on the board, with a time and weather chosen for the
 - **Double tap**: open the menu from a watch face, or go back to it from another screen.
 - **Tap the large medallion in the menu**: open that entry.
 - **Hold the BOOT button for three seconds**: forget the Wi-Fi network.
+- **On battery, hold the PWR button**: until "Démarrage" shows up to turn the board on, two seconds to turn it off. The battery level is the first screen of Settings. Alarms do not ring while it is off. When powered by USB, it always stays on.
 
 ### Screen sleep
 
@@ -102,7 +103,7 @@ The page has no password: any device on the network can control the board.
 | Sound | PCM5101 converter, speaker on the SPK connector |
 | Motion | QMI8658, used by the game and to wake the screen |
 | Clock | PCF85063, which keeps the time |
-| Not used | microphone, microSD slot, battery, Bluetooth |
+| Not used | microphone, microSD slot, Bluetooth |
 
 <p align="center"><img src="images/carte-waveshare.jpg" width="420" alt="The Waveshare board: dimensions, connectors and buttons"><br>Dimensions in millimeters, connectors and buttons (manufacturer's illustration, Waveshare)</p>
 
@@ -166,7 +167,7 @@ The flash holds 16 MB and `factory` starts at 64 KB, so the partition can grow t
 
 ## Tests
 
-The logic that does not touch the hardware is tested on a PC, without the board: alarm rules, station list, weather response parsing, clock chip format, web page text handling, Wi-Fi portal answers. All you need is `g++` (Linux, macOS, or WSL on Windows):
+The logic that does not touch the hardware is tested on a PC, without the board: alarm rules, long button press, station list, weather response parsing, clock chip format, web page text handling, Wi-Fi portal answers. All you need is `g++` (Linux, macOS, or WSL on Windows):
 
 ```
 bash host_test/run.sh

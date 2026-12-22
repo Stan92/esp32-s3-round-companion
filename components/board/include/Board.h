@@ -67,4 +67,14 @@ namespace rond::board {
     // Relié à la masse quand on appuie : la broche lit 0 appuyé, 1 relâché.
     inline constexpr int kBootButton = 0;
 
+    // --- Alimentation sur batterie ---------------------------------------------
+    // Le bouton PWR se lit comme BOOT : 0 appuyé, 1 relâché. L'autre broche commande
+    // l'interrupteur électronique de la batterie (voir Power.h).
+    inline constexpr int kPowerButton = 6;
+    inline constexpr int kPowerHold = 7;
+
+    // La tension de la batterie, divisée par trois (pont de 200 kΩ et 100 kΩ), est
+    // lue sur cette broche (voir Battery.h).
+    inline constexpr int kBatteryVoltage = 8;
+
 } // namespace rond::board
