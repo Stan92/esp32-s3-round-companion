@@ -257,6 +257,8 @@ namespace rond::remote {
     void KiwibiLink::DeclareOrders()
     {
         client_.Describe("round_watch", "Montre ronde");
+        // Son rôle principal, pour son icône dans Kiwibi : la radio et les réveils restent dans sa page.
+        client_.SetCategory(kiwibi::Category::Watch);
 
         // --- La montre et le menu ---
         client_.OnOrder("watch_face", {"Cadran de la montre", {kiwibi::Choose("value", {{"aurora", "Aurore"}, {"orbits", "Orbites"}, {"atelier", "Atelier"}, {"chrono", "Chronographe"}, {"moon", "Lune"}, {"lume", "Lume"}}).Named("Cadran")}, "Réglages", "", 0, true, "Change le dessin du cadran affiché sur la page Montre."},
