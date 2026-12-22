@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 
+#include "SteadySwitch.h"
 #include "WebServer.h"
 #include "kiwibi/Client.h"
 
@@ -37,6 +38,17 @@ namespace rond::remote {
         // Quelqu'un a pris ou bougé la carte.
         void Moved(int64_t nowMs);
 
+        // Est-ce le moment de mesurer la batterie pour Kiwibi ? Répond « oui » une fois
+        // toutes les cinq minutes, et jamais si la carte n'est pas liée.
+        bool BatteryDue(int64_t nowMs);
+
+        // Le niveau de la batterie : un pourcentage et une tension en millivolts.
+        void Battery(int percent, int millivolts);
+
+        // À chaque passage de la boucle : un ordinateur est-il au bout du câble USB ?
+        // Un changement qui dure est annoncé à Kiwibi.
+        void Computer(int64_t nowMs, bool connected);
+
         // Avant un redémarrage : Kiwibi voit la carte partir, au lieu de constater son silence.
         void Stop();
 
@@ -48,6 +60,8 @@ namespace rond::remote {
 
     private:
         void DeclareOrders();
+        void DeclareBattery();
+        bool Configured();
         void Announce();
         void Apply(const std::string& code);
 
@@ -63,6 +77,8 @@ namespace rond::remote {
 
         int64_t announcedAt_ = 0;
         int64_t movedAt_ = 0;   // le dernier mouvement (0 = aucun)
+        int64_t batteryAt_ = 0; // la dernière mesure de la batterie (0 = aucune)
+        SteadySwitch computer_{3000};   // un ordinateur est branché, depuis au moins trois secondes
     };
 
 } // namespace rond::remote

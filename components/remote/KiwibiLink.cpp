@@ -28,6 +28,8 @@ namespace rond::remote {
         constexpr int kAnnounceMs = 1000;         // l'état est relu chaque seconde
         constexpr int kCalmMs = 5 * 60 * 1000;    // un mouvement est annoncé après cinq minutes de calme
 
+        constexpr int kBatteryMs = 5 * 60 * 1000; // le niveau de la batterie est envoyé toutes les cinq minutes
+
         constexpr const char* kNamespace = "rond";
         constexpr const char* kCodeKey = "kiwibi";
 
@@ -101,6 +103,7 @@ namespace rond::remote {
         source_ = &source;
         version_ = version;
         DeclareOrders();
+        DeclareBattery();
 
         std::string code = LoadCode();
         std::lock_guard<std::mutex> lock(lock_);
@@ -190,16 +193,52 @@ namespace rond::remote {
     {
         const bool calm = movedAt_ == 0 || nowMs - movedAt_ >= kCalmMs;
         movedAt_ = nowMs;
-
-        bool configured = false;
-        {
-            std::lock_guard<std::mutex> lock(lock_);
-            configured = configured_;
-        }
-
-        if (calm && configured)
+        if (calm && Configured())
         {
             client_.Report("moved");
+        }
+    }
+
+    bool KiwibiLink::Configured()
+    {
+        std::lock_guard<std::mutex> lock(lock_);
+        return configured_;
+    }
+
+    // Kiwibi ne connaît pas la batterie d'avance : la carte lui décrit ces deux mesures et
+    // ces deux événements (nom, unité, nombre de décimales, une phrase d'explication).
+    void KiwibiLink::DeclareBattery()
+    {
+        client_.DescribeMeasure({"battery", "Batterie", "%", 0,
+                                 "Niveau estimé d'après la tension ; il se lit un peu trop haut pendant la charge."});
+        client_.DescribeMeasure({"battery_voltage", "Tension de la batterie", "V", 2, "Environ 4,2 V pleine et 3,3 V vide."});
+        client_.DescribeEvent({"computer_on", "Branchée à un ordinateur", false,
+                               "Un ordinateur allumé est au bout du câble USB : il alimente la montre."});
+        client_.DescribeEvent({"computer_off", "Débranchée de l'ordinateur", false,
+                               "Plus d'ordinateur : la montre est sur sa batterie ou sur un chargeur, sans pouvoir le dire."});
+    }
+
+    bool KiwibiLink::BatteryDue(int64_t nowMs)
+    {
+        if ((batteryAt_ != 0 && nowMs - batteryAt_ < kBatteryMs) || !Configured())
+        {
+            return false;
+        }
+
+        batteryAt_ = nowMs;
+        return true;
+    }
+
+    void KiwibiLink::Battery(int percent, int millivolts)
+    {
+        client_.Measure({{"battery", percent}, {"battery_voltage", millivolts / 1000.0}});
+    }
+
+    void KiwibiLink::Computer(int64_t nowMs, bool connected)
+    {
+        if (computer_.Update(connected, nowMs) && Configured())
+        {
+            client_.Report(computer_.Value() ? "computer_on" : "computer_off");
         }
     }
 

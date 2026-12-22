@@ -33,6 +33,7 @@ run()
 run alarm       AlarmRulesTest      AlarmRules.cpp
 run audio       StationTextTest     StationText.cpp
 run remote      RemoteTextTest
+run remote      SteadySwitchTest
 run board       HoldButtonTest
 run board       BatteryLevelTest
 run timekeeping ChipTimeTest

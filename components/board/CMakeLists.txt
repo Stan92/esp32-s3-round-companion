@@ -16,6 +16,7 @@
 #   esp_timer                          : l'horloge interne (le temps depuis le démarrage)
 #   esp_adc                            : le convertisseur analogique-numérique (tension de la batterie)
 #   esp_hw_support                     : le sommeil profond (esp_sleep.h)
+#   esp_driver_usb_serial_jtag         : savoir si un ordinateur est au bout du câble USB
 #   espressif__esp_lcd_st77916         : le pilote de la puce de l'écran (externe)
 #   espressif__esp_lvgl_port, lvgl__lvgl : LVGL et son lien avec l'écran (externes)
 # Les composants externes sont déclarés dans main/idf_component.yml ; leur nom
@@ -26,6 +27,6 @@ idf_component_register(
     SRCS "Display.cpp" "IoExpander.cpp" "Touch.cpp" "Motion.cpp" "Power.cpp" "Battery.cpp" "PanelInitTables.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
-    PRIV_REQUIRES esp_driver_i2c esp_driver_spi esp_driver_ledc esp_driver_gpio esp_lcd esp_timer esp_adc esp_hw_support
+    PRIV_REQUIRES esp_driver_i2c esp_driver_spi esp_driver_ledc esp_driver_gpio esp_lcd esp_timer esp_adc esp_hw_support esp_driver_usb_serial_jtag
                   espressif__esp_lcd_st77916 espressif__esp_lvgl_port lvgl__lvgl
 )
