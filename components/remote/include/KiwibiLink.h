@@ -61,6 +61,7 @@ namespace rond::remote {
     private:
         void DeclareOrders();
         void DeclareBattery();
+        void DeclareEnglish();
         bool Configured();
         void Announce();
         void Apply(const std::string& code);
