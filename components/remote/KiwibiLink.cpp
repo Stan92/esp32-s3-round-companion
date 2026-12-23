@@ -104,6 +104,7 @@ namespace rond::remote {
         version_ = version;
         DeclareOrders();
         DeclareBattery();
+        DeclareEnglish();
 
         std::string code = LoadCode();
         std::lock_guard<std::mutex> lock(lock_);
@@ -218,6 +219,113 @@ namespace rond::remote {
                                "Un ordinateur est branché sur le port USB de la montre. Cela ne dit pas si la batterie charge."});
         client_.DescribeEvent({"computer_off", "Débranchée de l'ordinateur", false,
                                "Plus d'ordinateur branché. Cela ne veut pas dire « sur batterie » : un chargeur mural n'est pas reconnu."});
+    }
+
+    // Les textes ci-dessus en anglais : Kiwibi montre à chacun ceux de sa langue (SDK 0.8.0).
+    // Une clé désigne chaque texte (kiwibi::Key) ; ce qui n'est pas traduit reste en français.
+    // Les codes « reboot » et « unlink » sont traduits par Kiwibi lui-même.
+    void KiwibiLink::DeclareEnglish()
+    {
+        namespace Key = kiwibi::Key;
+        kiwibi::Texts texts;
+        // Un texte à la fois : une liste écrite d'un seul bloc ({…}) construit tous ses textes
+        // en même temps sur la pile de la tâche, et la fait déborder.
+        const auto add = [&texts](std::string key, std::string text) { texts.emplace_back(std::move(key), std::move(text)); };
+        add(Key::Name(), "Round watch");
+        add(Key::Group("Réglages"), "Settings");
+        add(Key::Group("Radio"), "Radio");
+        add(Key::Group("Réveils"), "Alarms");
+        // Batterie
+        add(Key::Signal("battery"), "Battery");
+        add(Key::About("battery"), "Estimated from the voltage: a little too high while charging.");
+        add(Key::Signal("battery_voltage"), "Battery voltage");
+        add(Key::About("battery_voltage"), "About 4.2 V when full and 3.3 V when empty.");
+        add(Key::Signal("computer_on"), "Plugged into a computer");
+        add(Key::About("computer_on"), "A computer is plugged into the watch's USB port. This does not say whether the battery is charging.");
+        add(Key::Signal("computer_off"), "Unplugged from the computer");
+        add(Key::About("computer_off"), "No computer plugged in anymore. This does not mean \"on battery\": a wall charger is not detected.");
+        // Cadran et pages
+        add(Key::Order("watch_face"), "Watch face");
+        add(Key::OrderAbout("watch_face"), "Changes the dial drawn on the Watch page.");
+        add(Key::Parameter("watch_face", "value"), "Face");
+        add(Key::Choice("watch_face", "value", "aurora"), "Aurora");
+        add(Key::Choice("watch_face", "value", "orbits"), "Orbits");
+        add(Key::Choice("watch_face", "value", "atelier"), "Atelier");
+        add(Key::Choice("watch_face", "value", "chrono"), "Chronograph");
+        add(Key::Choice("watch_face", "value", "moon"), "Moon");
+        add(Key::Choice("watch_face", "value", "lume"), "Lume");
+        add(Key::Order("show_page"), "Show a page");
+        add(Key::OrderAbout("show_page"), "Opens a page of the watch on screen, like a tap in its menu.");
+        add(Key::Parameter("show_page", "value"), "Page");
+        add(Key::Choice("show_page", "value", "watch"), "Watch");
+        add(Key::Choice("show_page", "value", "weather"), "Weather");
+        add(Key::Choice("show_page", "value", "alarm"), "Alarm");
+        add(Key::Choice("show_page", "value", "radio"), "Radio");
+        add(Key::Choice("show_page", "value", "settings"), "Settings");
+        add(Key::Choice("show_page", "value", "game"), "Game");
+        add(Key::Choice("show_page", "value", "menu"), "Menu");
+        // Radio
+        add(Key::Order("radio"), "Radio");
+        add(Key::OrderAbout("radio"), "Turns the watch's internet radio on or off.");
+        add(Key::Parameter("radio", "value"), "Radio");
+        add(Key::Order("radio_station"), "Radio station");
+        add(Key::OrderAbout("radio_station"), "Picks a station among those saved on the watch.");
+        add(Key::Parameter("radio_station", "value"), "Station");
+        add(Key::Order("radio_skip"), "Change station");
+        add(Key::OrderAbout("radio_skip"), "Moves to the previous or next station in the watch's list.");
+        add(Key::Parameter("radio_skip", "value"), "Station");
+        add(Key::Choice("radio_skip", "value", "previous"), "Previous");
+        add(Key::Choice("radio_skip", "value", "next"), "Next");
+        add(Key::Order("radio_volume"), "Radio volume");
+        add(Key::OrderAbout("radio_volume"), "Volume of the watch's speaker, from 0 (muted) to 100%.");
+        add(Key::Parameter("radio_volume", "value"), "Volume");
+        add(Key::Order("radio_volume_step"), "Adjust the volume");
+        add(Key::OrderAbout("radio_volume_step"), "Turns the volume up or down one step.");
+        add(Key::Parameter("radio_volume_step", "value"), "Volume");
+        add(Key::Choice("radio_volume_step", "value", "down"), "Quieter");
+        add(Key::Choice("radio_volume_step", "value", "up"), "Louder");
+        add(Key::Order("radio_skin"), "Radio look");
+        add(Key::OrderAbout("radio_skin"), "Changes how the Radio page looks, without changing the sound.");
+        add(Key::Parameter("radio_skin", "value"), "Look");
+        add(Key::Choice("radio_skin", "value", "ring"), "Ring");
+        add(Key::Choice("radio_skin", "value", "neon"), "Neon wave");
+        add(Key::Order("radio_stations"), "Station list");
+        add(Key::OrderAbout("radio_stations"), "Replaces the whole list of stations saved on the watch.");
+        add(Key::Parameter("radio_stations", "value"), "Stations");
+        // Réveils
+        add(Key::Order("ringing"), "Ringing alarm");
+        add(Key::OrderAbout("ringing"), "Acts on the alarm that is ringing: snooze it for 5 minutes or stop it.");
+        add(Key::Parameter("ringing", "value"), "Action");
+        add(Key::Choice("ringing", "value", "snooze"), "5 more min");
+        add(Key::Choice("ringing", "value", "stop"), "Stop");
+        // Réglages
+        add(Key::Order("brightness"), "Screen brightness");
+        add(Key::OrderAbout("brightness"), "Brightness of the round screen, from 10 to 100%.");
+        add(Key::Parameter("brightness", "value"), "Brightness");
+        add(Key::Order("standby"), "Screen standby");
+        add(Key::OrderAbout("standby"), "Time without touching the screen before it turns off; \"Never\" keeps it on.");
+        add(Key::Parameter("standby", "value"), "Delay");
+        add(Key::Choice("standby", "value", "0"), "Never");
+        add(Key::Order("startup_sound"), "Two notes at startup");
+        add(Key::OrderAbout("startup_sound"), "Plays two notes when the watch starts.");
+        add(Key::Parameter("startup_sound", "value"), "Two notes at startup");
+        add(Key::Order("board_name"), "Device name on the network");
+        add(Key::OrderAbout("board_name"), "Name of the watch on the local network, used in the address of its web page.");
+        add(Key::Warning("board_name"), "The address of its web page on the local network will change too.");
+        add(Key::Parameter("board_name", "value"), "Name");
+        for (int i = 0; i < web::kWebAlarmCount; i++)
+        {
+            const std::string alarm = AlarmName(i);
+            add(Key::Order(alarm), "Alarm " + std::to_string(i + 1));
+            add(Key::OrderAbout(alarm), "Sets this alarm: time, days of the week, and sound (radio or melody).");
+            add(Key::Parameter(alarm, "enabled"), "On");
+            add(Key::Parameter(alarm, "time"), "Time");
+            add(Key::Parameter(alarm, "days"), "Days (none: just once)");
+            add(Key::Parameter(alarm, "sound"), "Sound");
+            add(Key::Choice(alarm, "sound", "radio"), "Radio");
+            add(Key::Choice(alarm, "sound", "melody"), "Melody");
+        }
+        client_.Translate("en", std::move(texts));
     }
 
     bool KiwibiLink::BatteryDue(int64_t nowMs)
