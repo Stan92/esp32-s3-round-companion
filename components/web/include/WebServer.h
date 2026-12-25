@@ -128,8 +128,9 @@ namespace rond::web {
         virtual bool Command(const std::string& name, int value, const std::string& text) = 0;
 
         // La liaison avec Kiwibi, le service qui permet de suivre la carte de partout :
-        // "configured" = un code a été donné, "connected" = la liaison marche.
-        virtual void Kiwibi(bool& configured, bool& connected) = 0;
+        // "configured" = un code a été donné, "connected" = la liaison marche, "lastError" = pourquoi
+        // la carte n'a pas pu joindre Kiwibi depuis sa dernière liaison (« wifi_password »…), vide sinon.
+        virtual void Kiwibi(bool& configured, bool& connected, std::string& lastError, unsigned& errorCount) = 0;
 
         // Donne à la carte son code de connexion ; vide pour l'oublier. false : code
         // incorrect. LE CODE CONTIENT UNE CLÉ : il n'est jamais relu ni écrit dans un log.

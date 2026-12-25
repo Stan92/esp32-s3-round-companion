@@ -371,9 +371,14 @@ namespace {
             return true;
         }
 
-        void Kiwibi(bool& configured, bool& connected) override
+        void Kiwibi(bool& configured, bool& connected, std::string& lastError, unsigned& errorCount) override
         {
             kiwibiLink.State(configured, connected);
+            if (const auto last = kiwibi::LastConnectionError(); last && !connected)
+            {
+                lastError = kiwibi::CodeOf(last->error);
+                errorCount = last->count;
+            }
         }
 
         bool ConnectKiwibi(const std::string& code) override
@@ -2935,6 +2940,7 @@ extern "C" void app_main(void)
         screen.ShowMessage(ui::Icon::Error, "Wi-Fi en panne", "Le Wi-Fi n'a pas démarré.");
         return;   // rien d'autre à faire ; l'écran garde le message
     }
+    kiwibi::WatchConnection();   // avant la connexion : Kiwibi saura pourquoi la carte n'a pas pu le joindre
 
     apPassword = LoadOrCreateApPassword();   // après le Wi-Fi : la radio nourrit le hasard
     LoadFace();                              // le cadran choisi la dernière fois

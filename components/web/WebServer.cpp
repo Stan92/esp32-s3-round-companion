@@ -337,9 +337,12 @@ namespace rond::web {
         {
             bool configured = false;
             bool connected = false;
-            Source(request)->Kiwibi(configured, connected);
+            std::string lastError;   // un code fixe du SDK : pas de caractère à échapper
+            unsigned errorCount = 0;
+            Source(request)->Kiwibi(configured, connected, lastError, errorCount);
             return SendJson(request, std::string("{\"regle\":") + (configured ? "true" : "false") +
-                                         ",\"relie\":" + (connected ? "true" : "false") + "}");
+                                         ",\"relie\":" + (connected ? "true" : "false") +
+                                         ",\"erreur\":\"" + lastError + "\",\"fois\":" + std::to_string(errorCount) + "}");
         }
 
         // GET /api/kiwibi : où en est la liaison.

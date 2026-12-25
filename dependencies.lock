@@ -82,7 +82,7 @@ dependencies:
       type: idf
     version: 6.1.1
   kiwibi:
-    component_hash: 650ecc32c6ecb6f12c2d252dcd4c9e1b508a1a7a8ad55094ae024891a0a9036a
+    component_hash: 76c4c64c048a2c66ecc4314b7651fafdb904178c9ab6b9d74720bf2110da1b98
     dependencies:
     - name: idf
       version: '>=5.3'
@@ -94,7 +94,7 @@ dependencies:
       git: https://github.com/Stan92/kiwibi-esp-idf.git
       path: kiwibi
       type: git
-    version: c47e23e5e5357648231cdc103dc71c250373a0fe
+    version: 7a175fe095a532e71d96eb851b874e58387e78dc
   lvgl/lvgl:
     component_hash: 7d82410747bbfb319531449749e940f440f8414f041f9eaba13f0d1dd7f58cdd
     dependencies:
@@ -134,6 +134,6 @@ direct_dependencies:
 - idf
 - kiwibi
 - lvgl/lvgl
-manifest_hash: 3ef6ca039cd79bf990e4ca3f1756c7f2638eb973d32fc2c364a698e8b35ad6ce
+manifest_hash: 2ef669392ce1df53823a8177959aef3d2c176c053edc7ad95c1651774cfdede3
 target: esp32s3
 version: 3.0.0

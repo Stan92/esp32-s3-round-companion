@@ -120,7 +120,9 @@ idf.py build
 idf.py -p <PORT> flash monitor
 ```
 
-**Version du programme** : `PROJECT_VER` dans le `CMakeLists.txt` du projet (`1.0.0`). Elle s'affiche au démarrage (`App version`) et, si la carte est reliée à Kiwibi, sur sa fiche avec la version du composant kiwibi. L'augmenter à chaque version publiée : le dernier nombre pour une correction, celui du milieu pour une nouveauté.
+**Version du programme** : `PROJECT_VER` dans le `CMakeLists.txt` du projet (`1.2.0`). Elle s'affiche au démarrage (`App version`) et, si la carte est reliée à Kiwibi, sur sa fiche avec la version du composant kiwibi. L'augmenter à chaque version publiée : le dernier nombre pour une correction, celui du milieu pour une nouveauté.
+
+**Kiwibi** : Si la carte n'arrive pas à joindre Kiwibi, sa page dit pourquoi sous « Code enregistré, liaison en cours… » (réseau introuvable, mot de passe Wi-Fi refusé, clé refusée…), et Kiwibi l'apprend à la liaison suivante.
 
 Les composants externes sont téléchargés à la première compilation, qui prend quelques minutes. `Ctrl+]` quitte le moniteur.
 
