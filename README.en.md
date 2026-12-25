@@ -120,7 +120,9 @@ idf.py build
 idf.py -p <PORT> flash monitor
 ```
 
-**Program version**: `PROJECT_VER` in the project's `CMakeLists.txt` (`1.0.0`). It is shown at startup (`App version`) and, if the board is connected to Kiwibi, on its page along with the kiwibi component's version. Raise it with each release: the last number for a fix, the middle one for a new feature.
+**Program version**: `PROJECT_VER` in the project's `CMakeLists.txt` (`1.2.0`). It is shown at startup (`App version`) and, if the board is connected to Kiwibi, on its page along with the kiwibi component's version. Raise it with each release: the last number for a fix, the middle one for a new feature.
+
+**Kiwibi**: If the board cannot reach Kiwibi, its page says why under « Code enregistré, liaison en cours… » (network not found, Wi-Fi password refused, key refused…), and Kiwibi learns it at the next connection.
 
 External components are downloaded during the first build, which takes a few minutes. `Ctrl+]` exits the monitor.
 
